@@ -145,79 +145,7 @@ PYEOF
         [ -f "$bf" ] && mv "$bf" "$TMP_TAR_DIR/$(basename "$bf")"
       done
       rm -rf "$TMP_TAR_DIR/blobs" "$TMP_TAR_DIR/index.json" "$TMP_TAR_DIR/oci-layout"
-      (cd "$TMP_TAR_DIR" && tar -cf "$TMP_TAR_DIR/compat.tar" manifest.json $(ls | grep -v '^manifest\.json
-
-# 5. 读取默认值与环境变量配置
-DEFAULT_HOST_PORT="5173"
-DEFAULT_BACKEND_URL="http://127.0.0.1:18000"
-
-if [ -f .env ]; then
-  echo -e "${YELLOW}检测到已存在 .env 配置文件，将读取默认值:${NC}"
-  eval "$(cat .env | grep -v '^#')"
-  DEFAULT_HOST_PORT=${HOST_PORT:-$DEFAULT_HOST_PORT}
-  DEFAULT_BACKEND_URL=${BACKEND_URL:-$DEFAULT_BACKEND_URL}
-  echo "- 宿主机端口 (HOST_PORT): $DEFAULT_HOST_PORT"
-  echo "- 后端 API 地址 (BACKEND_URL): $DEFAULT_BACKEND_URL"
-  echo ""
-fi
-
-# 6. 引导输入配置
-echo -e "${YELLOW}1. 请输入 FastAPI 后端 API 地址 (同机部署保持默认即可):${NC}"
-read -p "后端 API 地址 (回车默认: $DEFAULT_BACKEND_URL): " input_backend_url
-BACKEND_URL=${input_backend_url:-$DEFAULT_BACKEND_URL}
-echo -e "已设定后端 API 地址: ${GREEN}$BACKEND_URL${NC}\n"
-
-echo -e "${YELLOW}2. 请输入 Web 平台对外暴露的端口:${NC}"
-read -p "对外端口 (回车默认: $DEFAULT_HOST_PORT): " input_host_port
-HOST_PORT=${input_host_port:-$DEFAULT_HOST_PORT}
-echo -e "已设定对外端口: ${GREEN}$HOST_PORT${NC}\n"
-
-# 7. 生成或更新 .env 文件
-echo -e "${YELLOW}3. 正在生成配置文件 .env ...${NC}"
-cat << EOF > .env
-# robot_web 部署环境变量配置
-HOST_PORT=$HOST_PORT
-BACKEND_URL=$BACKEND_URL
-EOF
-echo -e "${GREEN}配置文件 .env 生成成功!${NC}\n"
-
-# 8. 执行离线部署
-echo -e "${YELLOW}4. 正在启动 Docker 容器 (使用离线镜像)...${NC}"
-
-if [ -n "$COMPOSE_CMD" ]; then
-  $COMPOSE_CMD down
-  $COMPOSE_CMD up -d
-else
-  # Compose 未安装时，自动降级为标准 docker 命令运行
-  docker rm -f robot-web >/dev/null 2>&1
-  docker run -d \
-    --name robot-web \
-    --restart always \
-    --network host \
-    -e PORT="$HOST_PORT" \
-    -e BACKEND_URL="$BACKEND_URL" \
-    -e NODE_ENV=production \
-    --log-opt max-size=10m \
-    --log-opt max-file=3 \
-    robot-web:latest
-fi
-
-if [ $? -eq 0 ]; then
-  echo -e "\n${GREEN}==============================================${NC}"
-  echo -e "${GREEN}🎉 robot_web 离线部署成功！${NC}"
-  echo -e "${GREEN}==============================================${NC}"
-  echo -e "你可以访问以下地址打开平台:"
-  echo -e "👉 ${YELLOW}http://<服务器IP>:$HOST_PORT${NC}"
-  echo ""
-  echo -e "使用以下命令查看运行状态和日志:"
-  echo -e "- 查看容器状态: ${YELLOW}docker ps -f name=robot-web${NC}"
-  echo -e "- 查看实时日志: ${YELLOW}docker logs -f robot-web${NC}"
-  echo -e "=============================================="
-else
-  echo -e "\n${RED}❌ 部署过程中出现错误，请检查控制台输出日志！${NC}"
-  exit 1
-fi
-))
+      (cd "$TMP_TAR_DIR" && tar -cf "$TMP_TAR_DIR/compat.tar" manifest.json $(ls | grep -v '^manifest\.json$'))
       docker load -i "$TMP_TAR_DIR/compat.tar"
       LOAD_RET=$?
     fi
@@ -233,7 +161,7 @@ echo -e "${GREEN}离线镜像载入成功！${NC}\n"
 
 # 5. 读取默认值与环境变量配置
 DEFAULT_HOST_PORT="5173"
-DEFAULT_BACKEND_URL="http://127.0.0.1:18000"
+DEFAULT_BACKEND_URL="http://127.0.0.1:8000"
 
 if [ -f .env ]; then
   echo -e "${YELLOW}检测到已存在 .env 配置文件，将读取默认值:${NC}"

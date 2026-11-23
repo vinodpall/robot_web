@@ -34,15 +34,15 @@ const intranetConfig: EnvironmentConfig = {
   websocket: {
     host: '172.16.88.152',
     port: 18000,
-    fullUrl: 'ws://172.16.88.152:18000'
+    fullUrl: 'ws://172.16.88.152:8000'
   },
   video: {
-    webrtcDomain: 'webrtc://172.16.88.152:18000',
-    rtmpDomain: 'rtmp://172.16.88.152:18000'
+    webrtcDomain: 'webrtc://172.16.88.152:8000',
+    rtmpDomain: 'rtmp://172.16.88.152:8000'
   },
   services: {
-    vision: 'http://172.16.88.152:18000',
-    livestream: 'http://172.16.88.152:18000',
+    vision: 'http://172.16.88.152:8000',
+    livestream: 'http://172.16.88.152:8000',
     mapFile: 'http://172.16.88.152:5000'
   }
 }
@@ -53,18 +53,18 @@ const internetConfig: EnvironmentConfig = {
     domain: '/v1'
   },
   websocket: {
-    host: '10.10.1.89',
+    host: '10.10.1.72',
     port: 18000,
-    fullUrl: 'ws://10.10.1.89:18000'
+    fullUrl: 'ws://10.10.1.72:8000'
   },
   video: {
-    webrtcDomain: 'webrtc://10.10.1.89:18000',
-    rtmpDomain: 'rtmp://10.10.1.89:18000'
+    webrtcDomain: 'webrtc://10.10.1.72:8000',
+    rtmpDomain: 'rtmp://10.10.1.72:8000'
   },
   services: {
-    vision: 'http://10.10.1.89:18000',
-    livestream: 'http://10.10.1.89:18000',
-    mapFile: 'http://10.10.1.89:5000'
+    vision: 'http://10.10.1.72:8000',
+    livestream: 'http://10.10.1.72:8000',
+    mapFile: 'http://10.10.1.72:5000'
   }
 }
 

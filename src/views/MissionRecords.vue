@@ -790,6 +790,9 @@ const getCurrentRobotContextKeys = () => {
 }
 
 const resolveSelectedRobotId = (): string => {
+  const storeId = String(deviceStore.selectedRobotId || deviceStore.selectedRobot?.robot_id || '').trim()
+  if (storeId) return storeId
+
   const cachedId = String(localStorage.getItem('selected_robot_id') || '').trim()
   if (cachedId) return cachedId
 
@@ -851,7 +854,7 @@ const applyPendingRunningPointTaskSelection = () => {
 
 // 获取发布点任务列表
 const fetchPointTaskList = async (forceRefresh = false) => {
-  const robotId = localStorage.getItem('selected_robot_id')
+  const robotId = resolveSelectedRobotId()
   if (!robotId) {
     console.warn('未选择机器人，尝试从缓存加载发布点任务列表')
     // 尝试从缓存加载
@@ -1725,7 +1728,7 @@ const handleStartTask = async () => {
     return
   }
   if (isPointTaskRunning.value) {
-    const robotId = localStorage.getItem('selected_robot_id')
+    const robotId = resolveSelectedRobotId()
     if (!robotId) {
       errorMessage.value = { show: true, text: '未找到机器人ID' }
       return
@@ -1765,7 +1768,7 @@ const handleStartTask = async () => {
     return
   }
   
-  const robotId = localStorage.getItem('selected_robot_id')
+  const robotId = resolveSelectedRobotId()
   if (!robotId) {
     errorMessage.value = { show: true, text: '未找到机器人ID' }
     return
@@ -1818,7 +1821,7 @@ const handleStartTask = async () => {
 // 暂停发布点任务
 const handleStopTask = async () => {
   if (!isNavigationEnabled.value) return
-  const robotId = localStorage.getItem('selected_robot_id')
+  const robotId = resolveSelectedRobotId()
   if (!robotId) {
     errorMessage.value = { show: true, text: '未找到机器人ID' }
     setTimeout(() => {
@@ -2473,7 +2476,7 @@ const handleArriveTask = async (waypoint: any) => {
     message: '确定要执行到点任务吗？',
     onConfirm: async () => {
       confirmDialog.value.show = false
-      const robotId = localStorage.getItem('selected_robot_id')
+      const robotId = resolveSelectedRobotId()
       if (!robotId) return
 
       const chargeIndex = Number(waypoint?.rawData?.time ?? waypoint?.time ?? waypoint?.index)
@@ -3370,9 +3373,14 @@ const handleCreateTaskGroup = async () => {
     task_name: taskName,
     taskcontent: []
   }
-  
+
+  const prevList = [...pointTaskList.value]
   pointTaskList.value.push(newTaskGroup)
-  await updateCache()
+  const synced = await updateCache()
+  if (!synced) {
+    pointTaskList.value = prevList
+    return
+  }
   
   successMessage.value = { show: true, text: '添加任务组成功' }
   setTimeout(() => {
@@ -3445,23 +3453,24 @@ const taskInitDialog = ref({
 })
 
 // 更新缓存并同步到服务器
-const updateCache = async () => {
+const updateCache = async (): Promise<boolean> => {
   try {
     const localSnapshot = JSON.parse(JSON.stringify(pointTaskList.value || []))
 
-    // 1. 更新本地缓存
+    // 1. 获取 robotId
+    const robotId = resolveSelectedRobotId()
+    if (!robotId) {
+      console.error('未找到机器人ID')
+      errorMessage.value = { show: true, text: '未找到机器人ID，请先选择机器人' }
+      return false
+    }
+
+    // 2. 更新本地缓存
     const contextKeys = getCurrentRobotContextKeys()
     if (contextKeys) {
       localStorage.setItem(contextKeys.pointTaskListKey, JSON.stringify(pointTaskList.value))
     }
     localStorage.setItem('cached_point_task_list', JSON.stringify(pointTaskList.value))
-    
-    // 2. 获取 robotId
-    const robotId = localStorage.getItem('selected_robot_id')
-    if (!robotId) {
-      console.error('未找到机器人ID')
-      return
-    }
     
     // 3. POST 提交数据到服务器，接口返回完整列表
     const response = await navigationApi.updatePointTaskList(robotId, { data: pointTaskList.value })
@@ -3496,9 +3505,11 @@ const updateCache = async () => {
     window.dispatchEvent(new CustomEvent('point-task-list-updated', {
       detail: { robotId }
     }))
+    return true
   } catch (error) {
     console.error('更新缓存失败:', error)
     errorMessage.value = { show: true, text: '同步数据失败，请重试' }
+    return false
   }
 }
 
