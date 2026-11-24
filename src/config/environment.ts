@@ -53,18 +53,18 @@ const internetConfig: EnvironmentConfig = {
     domain: '/v1'
   },
   websocket: {
-    host: '10.10.1.72',
+    host: '10.144.1.10',
     port: 18000,
-    fullUrl: 'ws://10.10.1.72:8000'
+    fullUrl: 'ws://10.144.1.10:8000'
   },
   video: {
-    webrtcDomain: 'webrtc://10.10.1.72:8000',
-    rtmpDomain: 'rtmp://10.10.1.72:8000'
+    webrtcDomain: 'webrtc://10.144.1.10:8000',
+    rtmpDomain: 'rtmp://10.144.1.10:8000'
   },
   services: {
-    vision: 'http://10.10.1.72:8000',
-    livestream: 'http://10.10.1.72:8000',
-    mapFile: 'http://10.10.1.72:5000'
+    vision: 'http://10.144.1.10:8000',
+    livestream: 'http://10.144.1.10:8000',
+    mapFile: 'http://10.144.1.10:5000'
   }
 }
 
@@ -91,9 +91,42 @@ export function getCurrentEnvironment(): Environment {
   return Environment.INTRANET
 }
 
+function resolveRuntimeHost(fallbackHost: string): string {
+  if (typeof window !== 'undefined' && window.location?.hostname) {
+    const currentHost = window.location.hostname.trim()
+    if (currentHost && currentHost !== 'localhost' && currentHost !== '127.0.0.1' && currentHost !== '::1') {
+      return currentHost
+    }
+  }
+  return fallbackHost
+}
+
+function applyDynamicHostConfig(baseConfig: EnvironmentConfig): EnvironmentConfig {
+  const host = resolveRuntimeHost(baseConfig.websocket.host)
+  if (host === baseConfig.websocket.host) return baseConfig
+  return {
+    ...baseConfig,
+    websocket: {
+      ...baseConfig.websocket,
+      host,
+      fullUrl: `ws://${host}:8000`
+    },
+    video: {
+      webrtcDomain: `webrtc://${host}:8000`,
+      rtmpDomain: `rtmp://${host}:8000`
+    },
+    services: {
+      vision: `http://${host}:8000`,
+      livestream: `http://${host}:8000`,
+      mapFile: `http://${host}:5000`
+    }
+  }
+}
+
 export function getCurrentConfig(): EnvironmentConfig {
   const currentEnv = getCurrentEnvironment()
-  return currentEnv === Environment.INTRANET ? intranetConfig : internetConfig
+  const base = currentEnv === Environment.INTRANET ? intranetConfig : internetConfig
+  return applyDynamicHostConfig(base)
 }
 
 export function setEnvironment(env: Environment): void {

@@ -141,7 +141,7 @@ function rtcProxy(req, res, next) {
 }
 
 // ---- 后端 API 代理中间件 ----
-const BACKEND_URL = process.env.BACKEND_URL || ''
+const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:8000'
 
 function backendApiProxy(req, res, next) {
   if (!BACKEND_URL) return next()

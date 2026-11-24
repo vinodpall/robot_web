@@ -1981,6 +1981,7 @@ import { useRobotStore } from '../stores/robot'
 import { useTaskExecutionStore } from '../stores/taskExecution'
 import { getVideoStreams, getVideoStream, setVideoStreams } from '../utils/videoCache'
 import type { VideoStream } from '../utils/videoCache'
+import { buildWebRtcApiUrl, resolveDynamicWebRtcUrl, rewriteSdpCandidateIp } from '../composables/useWebRTCVideo'
 import { buildRobotHttpAssetUrl } from '../utils/robotHttpProxy'
 import AMapLoader from '@amap/amap-jsapi-loader'
 import flvjs from 'flv.js'
@@ -7338,14 +7339,9 @@ let pc: RTCPeerConnection | null = null
 let isPlaying = false
 let webrtcSessionId = 0
 
-// 构建SRS API地址（通过 nginx 代理，解决 CORS 问题）
+// 构建SRS API地址（通过 nginx/node 代理，解决 CORS 问题，并动态匹配当前访问的工控机 IP）
 const buildApiUrl = (webrtcUrl: string) => {
-  const hostPort = webrtcUrl.replace(/^webrtc:\/\//i, '').split('/')[0]
-  const [hostname, port] = hostPort.split(':')
-  if (port && port !== '8000' && port !== '18000') {
-    return `/rtc-proxy/${hostname}:${port}`
-  }
-  return `/rtc-proxy/${hostname}`
+  return buildWebRtcApiUrl(webrtcUrl)
 }
 
 // 开始WebRTC播放
@@ -7489,8 +7485,9 @@ const startWebRTCPlayback = async () => {
     }
     await currentPc.setLocalDescription(offer)
 
-    // 构建SRS API地址
-    const apiUrl = buildApiUrl(serverUrl)
+    // 构建SRS API地址（动态替换为当前访问 Web 的 IP）
+    const resolvedServerUrl = resolveDynamicWebRtcUrl(serverUrl)
+    const apiUrl = buildApiUrl(resolvedServerUrl)
     const response = await fetch(`${apiUrl}/rtc/v1/play/`, {
       method: 'POST',
       headers: {
@@ -7498,7 +7495,7 @@ const startWebRTCPlayback = async () => {
       },
       body: JSON.stringify({
         sdp: offer.sdp,
-        streamurl: serverUrl
+        streamurl: resolvedServerUrl
       })
     })
 
@@ -7513,14 +7510,14 @@ const startWebRTCPlayback = async () => {
       throw new Error(`SRS错误: ${data.msg}`)
     }
 
-    // 设置远程描述
+    // 设置远程描述（同步替换 SDP candidate 中的固定 IP 为当前访问的 IP）
     if (pc !== currentPc || sessionId !== webrtcSessionId) {
       currentPc.close()
       return
     }
     await currentPc.setRemoteDescription({
       type: 'answer',
-      sdp: data.sdp
+      sdp: rewriteSdpCandidateIp(data.sdp, serverUrl)
     })
 
   } catch (error) {
@@ -7850,7 +7847,8 @@ const startInfraredWebRTCPlayback = async (keepFrame = false) => {
       return
     }
     await currentInfraredPc.setLocalDescription(offer)
-    const apiUrl = buildApiUrl(serverUrl)
+    const resolvedServerUrl = resolveDynamicWebRtcUrl(serverUrl)
+    const apiUrl = buildApiUrl(resolvedServerUrl)
     const response = await fetch(`${apiUrl}/rtc/v1/play/`, {
       method: 'POST',
       headers: {
@@ -7858,7 +7856,7 @@ const startInfraredWebRTCPlayback = async (keepFrame = false) => {
       },
       body: JSON.stringify({
         sdp: offer.sdp,
-        streamurl: serverUrl
+        streamurl: resolvedServerUrl
       })
     })
 
@@ -7877,7 +7875,7 @@ const startInfraredWebRTCPlayback = async (keepFrame = false) => {
     }
     await currentInfraredPc.setRemoteDescription({
       type: 'answer',
-      sdp: data.sdp
+      sdp: rewriteSdpCandidateIp(data.sdp, serverUrl)
     })
     // loading 由 ontrack 回调负责关闭
   } catch (error) {
