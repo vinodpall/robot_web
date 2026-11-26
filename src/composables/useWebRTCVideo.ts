@@ -121,7 +121,7 @@ export function useWebRTCVideo(options: UseWebRTCVideoOptions = {}) {
     if (pc) {
       try {
         pc.close()
-      } catch (_) {}
+      } catch (_) { }
       pc = null
     }
 
@@ -182,7 +182,7 @@ export function useWebRTCVideo(options: UseWebRTCVideoOptions = {}) {
     if (pc) {
       try {
         pc.close()
-      } catch (_) {}
+      } catch (_) { }
       pc = null
     }
 
@@ -278,7 +278,7 @@ export function useWebRTCVideo(options: UseWebRTCVideoOptions = {}) {
       if (pc) {
         try {
           pc.close()
-        } catch (_) {}
+        } catch (_) { }
         pc = null
       }
       scheduleReconnect()

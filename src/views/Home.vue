@@ -1824,6 +1824,7 @@
 
                     <!-- 删除按钮：如果 prompt_key 以 normal 开头则可删除，否则禁用 -->
                     <button
+                      type="button"
                       class="llm-action-btn llm-btn-delete"
                       :disabled="!canDeleteCurrentPrompt"
                       :title="canDeleteCurrentPrompt ? '删除此自定义提示词' : '系统预设提示词不可删除，仅以 normal_ 开头的自定义提示词可删除'"
@@ -1834,6 +1835,22 @@
                         <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
                       </svg>
                       删除
+                    </button>
+
+                    <!-- 初始化按钮：调用提示词列表 GET 接口并将 refresh 设为 true -->
+                    <button
+                      type="button"
+                      class="llm-action-btn llm-btn-init"
+                      :disabled="isSubmittingPrompt || isRestoringDefault || isLoadingPrompts"
+                      title="初始化提示词列表（恢复默认算法）"
+                      @click="handleRestoreDefaultAlgorithm"
+                    >
+                      <span v-if="isRestoringDefault" class="llm-spinner llm-spinner-sm"></span>
+                      <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="1 4 1 10 7 10"/>
+                        <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>
+                      </svg>
+                      {{ isRestoringDefault ? '初始化中...' : '初始化' }}
                     </button>
                   </div>
                 </div>
@@ -1882,10 +1899,11 @@
 
             <!-- 弹窗底部操作栏 -->
             <div class="llm-prompt-modal-footer">
-              <button class="llm-btn llm-btn-cancel" @click="closeLlmPromptModal">取消</button>
+              <button type="button" class="llm-btn llm-btn-cancel" @click="closeLlmPromptModal">取消</button>
               <button
+                type="button"
                 class="llm-btn llm-btn-submit"
-                :disabled="isSubmittingPrompt || (isAddingNewPrompt && isPromptKeyInvalid)"
+                :disabled="isSubmittingPrompt || isRestoringDefault || (isAddingNewPrompt && isPromptKeyInvalid)"
                 @click="handleSubmitPrompt"
               >
                 <span v-if="isSubmittingPrompt" class="llm-spinner"></span>
@@ -1895,6 +1913,20 @@
           </div>
         </div>
       </transition>
+
+      <!-- AI 提示词初始化二次确认弹窗（挂载到同一 Teleport 目标，全屏模式下同样可见） -->
+      <ConfirmDialog
+        class="llm-init-confirm-dialog"
+        :show="showInitPromptsConfirm"
+        title="初始化提示词列表"
+        message="确定要将提示词列表内容全部初始化吗？"
+        confirm-text="确定"
+        cancel-text="取消"
+        type="warning"
+        @confirm="confirmInitPrompts"
+        @cancel="showInitPromptsConfirm = false"
+        @close="showInitPromptsConfirm = false"
+      />
     </Teleport>
 
   </div>
@@ -6413,6 +6445,8 @@ const llmPromptsList = ref<LlmPromptItem[]>([])
 const selectedPromptKey = ref('')
 const isAddingNewPrompt = ref(false)
 const isSubmittingPrompt = ref(false)
+const isRestoringDefault = ref(false)
+const showInitPromptsConfirm = ref(false)
 const isLoadingPrompts = ref(false)
 
 const llmPromptForm = reactive({
@@ -6479,15 +6513,15 @@ const applyPromptToForm = (item: LlmPromptItem) => {
 }
 
 // 获取提示词列表
-const fetchLlmPromptsList = async (targetKeyToSelect?: string) => {
+const fetchLlmPromptsList = async (targetKeyToSelect?: string, refresh = false): Promise<boolean> => {
   const robotId = getCurrentRobotIdForVision()
   if (!robotId) {
     showError('未检测到当前选择的机器人，无法获取提示词')
-    return
+    return false
   }
   try {
     isLoadingPrompts.value = true
-    const res = await visionApi.getLlmPrompts(robotId)
+    const res = await visionApi.getLlmPrompts(robotId, refresh)
     const prompts = res?.data?.prompts || []
     llmPromptsList.value = prompts
 
@@ -6506,9 +6540,11 @@ const fetchLlmPromptsList = async (targetKeyToSelect?: string) => {
       llmPromptForm.prompt_key = ''
       llmPromptForm.prompt = ''
     }
+    return true
   } catch (err: any) {
     console.error('获取提示词列表失败:', err)
     showError(err?.message || '获取AI提示词列表失败')
+    return false
   } finally {
     isLoadingPrompts.value = false
   }
@@ -6620,6 +6656,26 @@ const handleSubmitPrompt = async () => {
     showError(err?.error_msg || err?.message || '更新提示词失败')
   } finally {
     isSubmittingPrompt.value = false
+  }
+}
+
+// 初始化提示词列表：打开自定义二次确认弹窗
+const handleRestoreDefaultAlgorithm = () => {
+  showInitPromptsConfirm.value = true
+}
+
+// 确认初始化提示词列表（调用提示词列表 GET 接口，将 refresh 设为 true）
+const confirmInitPrompts = async () => {
+  showInitPromptsConfirm.value = false
+  try {
+    isRestoringDefault.value = true
+    isAddingNewPrompt.value = false
+    const ok = await fetchLlmPromptsList(undefined, true)
+    if (ok) {
+      showSuccess('提示词列表已初始化！')
+    }
+  } finally {
+    isRestoringDefault.value = false
   }
 }
 
@@ -14735,8 +14791,8 @@ const handlePageShow = () => {
   box-shadow:
     inset 0 0 0 1px rgba(103, 213, 253, 0.08);
   filter: saturate(0.72) grayscale(0.22);
-  opacity: 1;
 }
+
 .map-dropdown-wrapper.disabled .map-dropdown:hover {
   border-color: rgba(103, 213, 253, 0.3);
   background:
@@ -18765,6 +18821,18 @@ const handlePageShow = () => {
   z-index: 99999;
 }
 
+/* AI 提示词初始化二次确认弹窗层级，确保高于提示词配置弹窗 */
+.llm-init-confirm-dialog {
+  z-index: 2000000 !important;
+}
+
+.video-only-wrapper:fullscreen .llm-init-confirm-dialog,
+.video-only-wrapper:-webkit-full-screen .llm-init-confirm-dialog {
+  position: absolute;
+  inset: 0;
+  z-index: 2000000 !important;
+}
+
 /* 提示词配置弹窗主体 */
 .llm-prompt-modal-dialog {
   position: relative;
@@ -18999,6 +19067,7 @@ const handlePageShow = () => {
 .llm-prompt-select-wrap {
   position: relative;
   flex: 1;
+  min-width: 0;
 }
 
 .llm-prompt-select {
@@ -19143,6 +19212,33 @@ const handlePageShow = () => {
   border-color: rgba(255, 255, 255, 0.1);
   color: #64748b;
   background: rgba(255, 255, 255, 0.04);
+}
+
+.llm-btn-init {
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  color: #fde68a;
+  white-space: nowrap;
+}
+
+.llm-btn-init:hover:not(:disabled) {
+  background: rgba(245, 158, 11, 0.25);
+  border-color: #fbbf24;
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.35);
+  transform: translateY(-1px);
+}
+
+.llm-btn-init:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.llm-spinner-sm {
+  width: 12px;
+  height: 12px;
 }
 
 /* 提示词多行文本框 */

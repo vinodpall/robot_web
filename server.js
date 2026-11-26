@@ -29,34 +29,34 @@ const PORT = parseInt(process.env.PORT || process.argv[2] || '4173', 10)
 // MIME 类型
 const MIME = {
   '.html': 'text/html; charset=utf-8',
-  '.js':   'application/javascript',
-  '.css':  'text/css',
+  '.js': 'application/javascript',
+  '.css': 'text/css',
   '.json': 'application/json',
-  '.png':  'image/png',
-  '.jpg':  'image/jpeg',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
-  '.gif':  'image/gif',
-  '.svg':  'image/svg+xml',
-  '.ico':  'image/x-icon',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
   '.woff': 'font/woff',
-  '.woff2':'font/woff2',
-  '.ttf':  'font/ttf',
-  '.pgm':  'application/octet-stream',
-  '.3mf':  'application/octet-stream',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.pgm': 'application/octet-stream',
+  '.3mf': 'application/octet-stream',
 }
 
 // ---- 动态机器人代理中间件 ----
 function dynamicRobotProxy(req, res, next) {
   if (!req.url) return next()
 
-  const isDownload  = req.url.startsWith('/download_file')
-  const isUpload    = req.url.startsWith('/upload_single_file')
-  const isDxrApi    = req.url.startsWith('/api/dxr_api/')
-  const isNavList   = req.url.startsWith('/navigation_list')
+  const isDownload = req.url.startsWith('/download_file')
+  const isUpload = req.url.startsWith('/upload_single_file')
+  const isDxrApi = req.url.startsWith('/api/dxr_api/')
+  const isNavList = req.url.startsWith('/navigation_list')
   const isNavDelete = req.url.startsWith('/navigation_delete')
   if (!isDownload && !isUpload && !isDxrApi && !isNavList && !isNavDelete) return next()
 
-  const urlObj  = new URL(req.url, 'http://localhost')
+  const urlObj = new URL(req.url, 'http://localhost')
   const robotIp = urlObj.searchParams.get('robot_ip')
   if (!robotIp) return next()
 
@@ -141,7 +141,7 @@ function rtcProxy(req, res, next) {
 }
 
 // ---- 后端 API 代理中间件 ----
-const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:8000'
+const BACKEND_URL = process.env.BACKEND_URL || 'http://127.0.0.1:18000'
 
 function backendApiProxy(req, res, next) {
   if (!BACKEND_URL) return next()
@@ -247,7 +247,7 @@ function serveFile(fp, res) {
     if (err) {
       res.writeHead(404); res.end('Not Found'); return
     }
-    const ext  = path.extname(fp).toLowerCase()
+    const ext = path.extname(fp).toLowerCase()
     const mime = MIME[ext] || 'application/octet-stream'
     const headers = { 'Content-Type': mime }
     const normalizedPath = fp.replace(/\\/g, '/')

@@ -333,7 +333,7 @@ export function usePointCloudRenderer(options: UsePointCloudRendererOptions = {}
     const dpr = window.devicePixelRatio || 1
     canvas.width = rect.width * dpr
     canvas.height = rect.height * dpr
-    ;(ctx as any).resetTransform ? (ctx as any).resetTransform() : ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ; (ctx as any).resetTransform ? (ctx as any).resetTransform() : ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.scale(dpr, dpr)
     ctx.fillStyle = '#020915'
     ctx.fillRect(0, 0, rect.width, rect.height)
@@ -514,7 +514,7 @@ export function usePointCloudRenderer(options: UsePointCloudRendererOptions = {}
       ctx.strokeStyle = '#FFFFFF'
       ctx.lineWidth = 1.5 * dpr
       ctx.stroke()
-      ;{
+        ; {
         const lbl = '原点'
         const fontPx = Math.round(8 * labelZoomScale * dpr)
         ctx.font = `bold ${fontPx}px Arial`
@@ -547,154 +547,154 @@ export function usePointCloudRenderer(options: UsePointCloudRendererOptions = {}
       }
     }
 
-      // ====== 绘制机器人实时位置（同步首页样式） ======
-      const isValidPose = (p: any) =>
-        !!p &&
-        Number.isFinite(p.x) &&
-        Number.isFinite(p.y) &&
-        Number.isFinite(p.z) &&
-        Number.isFinite(p.theta)
-      const globalPose = typeof window !== 'undefined' ? (window as any).robotPose : null
-      const pose = isValidPose(robotPose.value) ? robotPose.value : (isValidPose(globalPose) ? globalPose : null)
-      if (pose && maxRange > 1e-6) {
-        // 归一化到点云空间
-        const robotNormX = (pose.x - centerX) / maxRange
-        const robotNormY = (pose.y - centerY) / maxRange
-        const robotNormZ = (pose.z - centerZ) / maxRange
-        // 投影
-        const projectNorm = (nx: number, ny: number, nz: number) => {
-          const cx2 = -nx, cy2 = -nz, cz2 = ny
-          const rx = cx2 * cosYaw + cz2 * sinYaw
-          const rz = -cx2 * sinYaw + cz2 * cosYaw
-          const ry = cy2 * cosPitch - rz * sinPitch
-          const rzF = cy2 * sinPitch + rz * cosPitch
-          const persp = 2.2 / (2.2 - rzF * 1.4)
-          return {
-            px: rx * bs * persp + rect.width / 2 + panOX,
-            py: ry * bs * persp + rect.height / 2 + panOY,
-          }
-        }
-        // 机器人中心点
-        const { px: rProjX, py: rProjY } = projectNorm(robotNormX, robotNormY, robotNormZ)
-        const mesh = robotMesh.value
-        if (mesh) {
-          // 3MF网格渲染（与首页一致）
-          const baseArrowScale = 0.0026
-          const minArrowPx = 5
-          const maxArrowPx = 14
-          const arrowScale = Math.min(
-            Math.max(baseArrowScale * scale.value, minArrowPx / (bs || 1)),
-            maxArrowPx / (bs || 1)
-          )
-          // 3MF 模型尖端朝向 +Y 轴，theta=0 时前进方向为 +X，需预减 π/2 对齐
-          const cosT = Math.cos(pose.theta - Math.PI / 2)
-          const sinT = Math.sin(pose.theta - Math.PI / 2)
-
-          const projVerts: Array<{ px: number; py: number }> = mesh.vertices.map(v => {
-            const sx = v.x * arrowScale
-            const sy = v.y * arrowScale
-            const sz = v.z * arrowScale
-            const rx = sx * cosT - sy * sinT
-            const ry = sx * sinT + sy * cosT
-            const rz = sz
-            return projectNorm(robotNormX + rx, robotNormY + ry, robotNormZ + rz)
-          })
-
-          const faces: Array<{ avgPy: number; i0: number; i1: number; i2: number }> = []
-          for (let i = 0; i < mesh.indices.length; i += 3) {
-            const i0 = mesh.indices[i]
-            const i1 = mesh.indices[i + 1]
-            const i2 = mesh.indices[i + 2]
-            faces.push({
-              avgPy: (projVerts[i0].py + projVerts[i1].py + projVerts[i2].py) / 3,
-              i0, i1, i2
-            })
-          }
-          faces.sort((a, b) => b.avgPy - a.avgPy)
-
-          ctx.save()
-          ctx.shadowColor = '#00ff88'
-          ctx.shadowBlur = 0
-          for (const face of faces) {
-            const p0 = projVerts[face.i0]
-            const p1 = projVerts[face.i1]
-            const p2 = projVerts[face.i2]
-            ctx.beginPath()
-            ctx.moveTo(p0.px, p0.py)
-            ctx.lineTo(p1.px, p1.py)
-            ctx.lineTo(p2.px, p2.py)
-            ctx.closePath()
-            ctx.fillStyle = 'rgba(255, 0, 255, 0.85)'
-            ctx.fill()
-            ctx.strokeStyle = '#FFB6FF'
-            ctx.lineWidth = 0.5
-            ctx.stroke()
-          }
-          ctx.restore()
-        } else {
-          // 无3MF时退化为三角箭头
-          const tipDist = 0.06
-          const { px: tProjX, py: tProjY } = projectNorm(
-            robotNormX + Math.cos(pose.theta) * tipDist,
-            robotNormY + Math.sin(pose.theta) * tipDist,
-            robotNormZ
-          )
-          const screenAngle = Math.atan2(tProjY - rProjY, tProjX - rProjX)
-          const arrowSize = 8 * dpr
-          ctx.save()
-          ctx.translate(rProjX, rProjY)
-          ctx.rotate(screenAngle + Math.PI / 2)
-          ctx.beginPath()
-          ctx.moveTo(0, -arrowSize)
-          ctx.lineTo(-arrowSize * 0.55, arrowSize * 0.65)
-          ctx.lineTo(arrowSize * 0.55, arrowSize * 0.65)
-          ctx.closePath()
-          ctx.shadowColor = '#00ff88'
-          ctx.shadowBlur = 0
-          ctx.fillStyle = 'rgba(255, 0, 255, 0.88)'
-          ctx.fill()
-          ctx.strokeStyle = '#FFB6FF'
-          ctx.lineWidth = 1.5 * dpr
-          ctx.stroke()
-          ctx.restore()
-        }
-        // 标注文字
-        ;{
-          const isCar = typeof window !== 'undefined' && (
-            localStorage.getItem('selected_vehicle_type') === 'four_wheel' ||
-            isVehicleType(localStorage.getItem('selected_vehicle_type'), localStorage.getItem('selected_robot_id'))
-          )
-          const lbl = isCar ? '无人车' : '机器狗'
-          const fontPx = Math.round(8 * labelZoomScale * dpr)
-          ctx.font = `bold ${fontPx}px Arial`
-          ctx.textAlign = 'center'
-          ctx.textBaseline = 'middle'
-          const tw = ctx.measureText(lbl).width
-          const padX = Math.max(2, Math.round(2 * labelZoomScale))
-          const tagH = Math.round(fontPx / dpr) + Math.max(2, Math.round(2 * labelZoomScale))
-          const rr = 3
-          const tagW = tw + padX * 2
-          const tx = rProjX - tagW / 2, ty = rProjY - Math.round(12 * labelZoomScale) - tagH
-          ctx.beginPath()
-          ctx.moveTo(tx + rr, ty); ctx.lineTo(tx + tagW - rr, ty)
-          ctx.quadraticCurveTo(tx + tagW, ty, tx + tagW, ty + rr)
-          ctx.lineTo(tx + tagW, ty + tagH - rr)
-          ctx.quadraticCurveTo(tx + tagW, ty + tagH, tx + tagW - rr, ty + tagH)
-          ctx.lineTo(tx + rr, ty + tagH)
-          ctx.quadraticCurveTo(tx, ty + tagH, tx, ty + tagH - rr)
-          ctx.lineTo(tx, ty + rr)
-          ctx.quadraticCurveTo(tx, ty, tx + rr, ty)
-          ctx.closePath()
-          ctx.fillStyle = 'rgba(5, 15, 35, 0.50)'
-          ctx.fill()
-          ctx.strokeStyle = 'rgba(255, 150, 255, 0.55)'
-          ctx.lineWidth = 0.8
-          ctx.stroke()
-          ctx.fillStyle = '#FF88FF'
-          ctx.shadowBlur = 0
-          ctx.fillText(lbl, rProjX, ty + tagH / 2)
+    // ====== 绘制机器人实时位置（同步首页样式） ======
+    const isValidPose = (p: any) =>
+      !!p &&
+      Number.isFinite(p.x) &&
+      Number.isFinite(p.y) &&
+      Number.isFinite(p.z) &&
+      Number.isFinite(p.theta)
+    const globalPose = typeof window !== 'undefined' ? (window as any).robotPose : null
+    const pose = isValidPose(robotPose.value) ? robotPose.value : (isValidPose(globalPose) ? globalPose : null)
+    if (pose && maxRange > 1e-6) {
+      // 归一化到点云空间
+      const robotNormX = (pose.x - centerX) / maxRange
+      const robotNormY = (pose.y - centerY) / maxRange
+      const robotNormZ = (pose.z - centerZ) / maxRange
+      // 投影
+      const projectNorm = (nx: number, ny: number, nz: number) => {
+        const cx2 = -nx, cy2 = -nz, cz2 = ny
+        const rx = cx2 * cosYaw + cz2 * sinYaw
+        const rz = -cx2 * sinYaw + cz2 * cosYaw
+        const ry = cy2 * cosPitch - rz * sinPitch
+        const rzF = cy2 * sinPitch + rz * cosPitch
+        const persp = 2.2 / (2.2 - rzF * 1.4)
+        return {
+          px: rx * bs * persp + rect.width / 2 + panOX,
+          py: ry * bs * persp + rect.height / 2 + panOY,
         }
       }
+      // 机器人中心点
+      const { px: rProjX, py: rProjY } = projectNorm(robotNormX, robotNormY, robotNormZ)
+      const mesh = robotMesh.value
+      if (mesh) {
+        // 3MF网格渲染（与首页一致）
+        const baseArrowScale = 0.0026
+        const minArrowPx = 5
+        const maxArrowPx = 14
+        const arrowScale = Math.min(
+          Math.max(baseArrowScale * scale.value, minArrowPx / (bs || 1)),
+          maxArrowPx / (bs || 1)
+        )
+        // 3MF 模型尖端朝向 +Y 轴，theta=0 时前进方向为 +X，需预减 π/2 对齐
+        const cosT = Math.cos(pose.theta - Math.PI / 2)
+        const sinT = Math.sin(pose.theta - Math.PI / 2)
+
+        const projVerts: Array<{ px: number; py: number }> = mesh.vertices.map(v => {
+          const sx = v.x * arrowScale
+          const sy = v.y * arrowScale
+          const sz = v.z * arrowScale
+          const rx = sx * cosT - sy * sinT
+          const ry = sx * sinT + sy * cosT
+          const rz = sz
+          return projectNorm(robotNormX + rx, robotNormY + ry, robotNormZ + rz)
+        })
+
+        const faces: Array<{ avgPy: number; i0: number; i1: number; i2: number }> = []
+        for (let i = 0; i < mesh.indices.length; i += 3) {
+          const i0 = mesh.indices[i]
+          const i1 = mesh.indices[i + 1]
+          const i2 = mesh.indices[i + 2]
+          faces.push({
+            avgPy: (projVerts[i0].py + projVerts[i1].py + projVerts[i2].py) / 3,
+            i0, i1, i2
+          })
+        }
+        faces.sort((a, b) => b.avgPy - a.avgPy)
+
+        ctx.save()
+        ctx.shadowColor = '#00ff88'
+        ctx.shadowBlur = 0
+        for (const face of faces) {
+          const p0 = projVerts[face.i0]
+          const p1 = projVerts[face.i1]
+          const p2 = projVerts[face.i2]
+          ctx.beginPath()
+          ctx.moveTo(p0.px, p0.py)
+          ctx.lineTo(p1.px, p1.py)
+          ctx.lineTo(p2.px, p2.py)
+          ctx.closePath()
+          ctx.fillStyle = 'rgba(255, 0, 255, 0.85)'
+          ctx.fill()
+          ctx.strokeStyle = '#FFB6FF'
+          ctx.lineWidth = 0.5
+          ctx.stroke()
+        }
+        ctx.restore()
+      } else {
+        // 无3MF时退化为三角箭头
+        const tipDist = 0.06
+        const { px: tProjX, py: tProjY } = projectNorm(
+          robotNormX + Math.cos(pose.theta) * tipDist,
+          robotNormY + Math.sin(pose.theta) * tipDist,
+          robotNormZ
+        )
+        const screenAngle = Math.atan2(tProjY - rProjY, tProjX - rProjX)
+        const arrowSize = 8 * dpr
+        ctx.save()
+        ctx.translate(rProjX, rProjY)
+        ctx.rotate(screenAngle + Math.PI / 2)
+        ctx.beginPath()
+        ctx.moveTo(0, -arrowSize)
+        ctx.lineTo(-arrowSize * 0.55, arrowSize * 0.65)
+        ctx.lineTo(arrowSize * 0.55, arrowSize * 0.65)
+        ctx.closePath()
+        ctx.shadowColor = '#00ff88'
+        ctx.shadowBlur = 0
+        ctx.fillStyle = 'rgba(255, 0, 255, 0.88)'
+        ctx.fill()
+        ctx.strokeStyle = '#FFB6FF'
+        ctx.lineWidth = 1.5 * dpr
+        ctx.stroke()
+        ctx.restore()
+      }
+      // 标注文字
+      ; {
+        const isCar = typeof window !== 'undefined' && (
+          localStorage.getItem('selected_vehicle_type') === 'four_wheel' ||
+          isVehicleType(localStorage.getItem('selected_vehicle_type'), localStorage.getItem('selected_robot_id'))
+        )
+        const lbl = isCar ? '无人车' : '机器狗'
+        const fontPx = Math.round(8 * labelZoomScale * dpr)
+        ctx.font = `bold ${fontPx}px Arial`
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        const tw = ctx.measureText(lbl).width
+        const padX = Math.max(2, Math.round(2 * labelZoomScale))
+        const tagH = Math.round(fontPx / dpr) + Math.max(2, Math.round(2 * labelZoomScale))
+        const rr = 3
+        const tagW = tw + padX * 2
+        const tx = rProjX - tagW / 2, ty = rProjY - Math.round(12 * labelZoomScale) - tagH
+        ctx.beginPath()
+        ctx.moveTo(tx + rr, ty); ctx.lineTo(tx + tagW - rr, ty)
+        ctx.quadraticCurveTo(tx + tagW, ty, tx + tagW, ty + rr)
+        ctx.lineTo(tx + tagW, ty + tagH - rr)
+        ctx.quadraticCurveTo(tx + tagW, ty + tagH, tx + tagW - rr, ty + tagH)
+        ctx.lineTo(tx + rr, ty + tagH)
+        ctx.quadraticCurveTo(tx, ty + tagH, tx, ty + tagH - rr)
+        ctx.lineTo(tx, ty + rr)
+        ctx.quadraticCurveTo(tx, ty, tx + rr, ty)
+        ctx.closePath()
+        ctx.fillStyle = 'rgba(5, 15, 35, 0.50)'
+        ctx.fill()
+        ctx.strokeStyle = 'rgba(255, 150, 255, 0.55)'
+        ctx.lineWidth = 0.8
+        ctx.stroke()
+        ctx.fillStyle = '#FF88FF'
+        ctx.shadowBlur = 0
+        ctx.fillText(lbl, rProjX, ty + tagH / 2)
+      }
+    }
   }
 
   // ==================== 交互事件 ====================
