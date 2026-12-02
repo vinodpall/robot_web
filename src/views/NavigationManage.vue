@@ -763,7 +763,7 @@
                 <button 
                   class="map-btn map-btn-secondary track-btn" 
                   :class="{'map-btn-danger': isTrackRecording}"
-                  :disabled="isTrackRunning || !navigationEnabled"
+                  :disabled="isTrackRunning || !hasNavModeEnabled"
                   v-permission-click-dialog="'nav-trackrecord-create'"
                   @click="handleTrackRecord"
                 >
@@ -2768,7 +2768,7 @@ const trackRecordDialog = ref({
 })
 
 const handleTrackRecord = () => {
-  if (isTrackRunning.value || !navigationEnabled.value) {
+  if (isTrackRunning.value || !hasNavModeEnabled.value) {
     return
   }
 
@@ -4461,6 +4461,8 @@ const navigationEnabled = computed(() => robotStore.cmdStatus?.nav === 1)
 const isTrackTaskRunning = computed(() => taskExecutionStore.isTrackTaskRunning)
 const insEnabled = computed(() => robotStore.cmdStatus?.ins === 1)
 const msfEnabled = computed(() => robotStore.cmdStatus?.msf === 1)
+/** 导航 / INS / MSF 任一模式开启 */
+const hasNavModeEnabled = computed(() => navigationEnabled.value || insEnabled.value || msfEnabled.value)
 const selectedVehicleType = computed(() => {
   return deviceStore.selectedRobot?.robot_type || localStorage.getItem('selected_vehicle_type') || 'dog'
 })
