@@ -153,7 +153,7 @@
                   <button class="map-btn" :class="isTrackTaskRunning ? 'map-btn-primary' : 'map-btn-secondary'" :disabled="!isTrackTaskRunning" v-permission-click-dialog="'nav-navmanage-pausenav'" @click="handleCircleMode">循迹避障模式</button>
                   <button class="map-btn map-btn-secondary" v-permission-click-dialog="'nav-navmanage-startnav'" @click="handleCloseGPS">{{ gpsEnabled ? '关闭GPS' : '开启GPS' }}</button>
                   <button class="map-btn map-btn-secondary" :disabled="!navigationEnabled" v-permission-click-dialog="'nav-navmanage-startnav'" @click="handleSetOrigin">原点设置</button>
-                  <button class="map-btn map-btn-secondary" :disabled="!selectedNavMap" v-permission-click-dialog="'nav-navmanage-startnav'" @click="openReloModal">重定位</button>
+                  <button class="map-btn map-btn-secondary" :disabled="!navigationEnabled || !selectedNavMap" v-permission-click-dialog="'nav-navmanage-startnav'" @click="openReloModal">重定位</button>
                 </div>
               </div>
 
@@ -272,17 +272,157 @@
                 <!-- 右侧地图可视化区域 -->
                 <div class="nav-map-container">
                   <div class="nav-map-canvas">
-                    <RobotMapViewer
-                      ref="navMapViewerRef"
-                      :map-name="selectedNavMap"
-                      :robot-pose="robotStore.pose"
-                      :robot-type="selectedVehicleType"
-                      :has-robot-rtk="hasRobotRtk"
-                      :active-track-name="robotStore.cmdStatus?.track === 1 || robotStore.isTracking ? (robotStore.cmdStatus?.track_info?.track_name || activeNavOverlayTrackName) : ''"
-                      :realtime-scan="robotStore.currentScan"
-                      :initial-view-type="navViewType"
-                      @view-type-change="navViewType = $event"
-                    />
+                    <div class="pointcloud-wrapper">
+                      <!-- 1. 点云图视图 -->
+                      <div class="pointcloud-view" v-show="navViewType === 'pointcloud'">
+                        <ThreePointCloudPreview
+                          ref="navPointCloudPreviewRef"
+                          :points="navPointCloudData"
+                          :loading="navPointCloudLoading"
+                          :loading-text="navPointCloudLoadingText"
+                          :error="navPointCloudError"
+                          :auto-fit-on-data-change="false"
+                          :normalization-params="navPointCloudNormalizationParams"
+                          :navigation-origin="navPointCloudNavigationOrigin"
+                          :robot-pose="robotStore.pose"
+                          :robot-mesh="arrowMesh"
+                          :robot-type="selectedVehicleType"
+                        />
+                      </div>
+
+                      <!-- 2. 2D 栅格图视图 -->
+                      <div class="pointcloud-view grid-view" v-show="navViewType === 'grid'">
+                        <div class="grid-map-container" ref="navGridMapContainerRef">
+                          <canvas 
+                            ref="navGridMapCanvasRef" 
+                            class="grid-map-canvas"
+                            @wheel="handleNavGridMapWheel"
+                            @mousedown="handleNavGridMapMouseDown"
+                            @mousemove="handleNavGridMapMouseMove"
+                            @mouseup="handleNavGridMapMouseUp"
+                            @mouseleave="handleNavGridMapMouseUp"
+                            style="cursor: grab;"
+                          ></canvas>
+                          <div v-if="navGridMapLoading" class="grid-map-overlay">栅格地图加载中...</div>
+                          <div v-else-if="navGridMapError" class="grid-map-overlay error">{{ navGridMapError }}</div>
+                          
+                          <!-- 实时点云开关按钮 -->
+                          <button 
+                            v-if="!navGridMapLoading && !navGridMapError" 
+                            class="grid-map-realtime-btn"
+                            :class="{ active: showRealtimeScan }"
+                            @click.stop="showRealtimeScan = !showRealtimeScan"
+                            title="实时点云开关"
+                          >
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                              <path d="M12 3L4 7.5v9L12 21l8-4.5v-9L12 3z" stroke-dasharray="2 2"/>
+                              <path d="M12 3v18" stroke-dasharray="2 2"/>
+                              <path d="M12 12L4 7.5" stroke-dasharray="2 2"/>
+                              <path d="M12 12l8-4.5" stroke-dasharray="2 2"/>
+                              <circle cx="12" cy="3" r="1.5" fill="currentColor" stroke="none"/>
+                              <circle cx="4" cy="7.5" r="1.5" fill="currentColor" stroke="none"/>
+                              <circle cx="20" cy="7.5" r="1.5" fill="currentColor" stroke="none"/>
+                              <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+                              <circle cx="4" cy="16.5" r="1.5" fill="currentColor" stroke="none"/>
+                              <circle cx="20" cy="16.5" r="1.5" fill="currentColor" stroke="none"/>
+                              <circle cx="12" cy="21" r="1.5" fill="currentColor" stroke="none"/>
+                            </svg>
+                          </button>
+                        </div>
+                      </div>
+
+                      <!-- 3. 高德标准/卫星地图视图 -->
+                      <div class="pointcloud-view map-view" v-show="navViewType === 'map'">
+                        <div ref="navMapContainer" style="width: 100%; height: 100%;"></div>
+                        
+                        <!-- 地图图层切换器 -->
+                        <div class="map-layer-switcher">
+                          <button class="layer-switch-trigger" @click.stop="toggleNavLayerMenu">
+                            <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                              <path d="M12 2L2 7l10 5 10-5-10-5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                              <path d="M2 17l10 5 10-5M2 12l10 5 10-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                            </svg>
+                            <span>图层</span>
+                          </button>
+                          <transition name="layer-menu-fade">
+                            <div v-show="navShowLayerMenu" class="layer-menu-dropdown">
+                              <div class="layer-option" :class="{ active: navMapType === 'standard' }" @click.stop="setNavMapType('standard')">
+                                <span class="option-icon standard-icon"></span>
+                                <span>标准地图</span>
+                              </div>
+                              <div class="layer-option" :class="{ active: navMapType === 'satellite' }" @click.stop="setNavMapType('satellite')">
+                                <span class="option-icon satellite-icon"></span>
+                                <span>卫星地图</span>
+                              </div>
+
+                              <div class="layer-divider"></div>
+                              <div class="layer-option" :class="{ active: navShowTraffic }" @click.stop="toggleNavTraffic">
+                                <span class="option-checkbox" :class="{ checked: navShowTraffic }"></span>
+                                <span>实时路况</span>
+                              </div>
+                            </div>
+                          </transition>
+                        </div>
+                      </div>
+
+                      <!-- 视图模式切换组 (靠左侧) -->
+                      <div class="map-view-switcher-group">
+                        <button 
+                          class="view-switch-btn" 
+                          :class="{ active: navViewType === 'pointcloud' }" 
+                          @click.stop="navViewType = 'pointcloud'"
+                          title="点云图"
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 3L4 7.5v9L12 21l8-4.5v-9L12 3z" stroke-dasharray="2 2"/>
+                            <path d="M12 3v18" stroke-dasharray="2 2"/>
+                            <path d="M12 12L4 7.5" stroke-dasharray="2 2"/>
+                            <path d="M12 12l8-4.5" stroke-dasharray="2 2"/>
+                            <circle cx="12" cy="3" r="1.5" fill="currentColor" stroke="none"/>
+                            <circle cx="4" cy="7.5" r="1.5" fill="currentColor" stroke="none"/>
+                            <circle cx="20" cy="7.5" r="1.5" fill="currentColor" stroke="none"/>
+                            <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+                            <circle cx="4" cy="16.5" r="1.5" fill="currentColor" stroke="none"/>
+                            <circle cx="20" cy="16.5" r="1.5" fill="currentColor" stroke="none"/>
+                            <circle cx="12" cy="21" r="1.5" fill="currentColor" stroke="none"/>
+                          </svg>
+                        </button>
+                        <button 
+                          class="view-switch-btn" 
+                          :class="{ active: navViewType === 'grid' }" 
+                          @click.stop="navViewType = 'grid'"
+                          title="栅格图"
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="3" y="3" width="18" height="18" rx="1.5"/>
+                            <path d="M9 3v18"/>
+                            <path d="M15 3v18"/>
+                            <path d="M3 9h18"/>
+                            <path d="M3 15h18"/>
+                            <rect x="3.5" y="3.5" width="5" height="5" fill="currentColor" stroke="none"/>
+                            <rect x="15.5" y="9.5" width="5" height="5" fill="currentColor" stroke="none"/>
+                            <rect x="9.5" y="15.5" width="5" height="5" fill="currentColor" stroke="none"/>
+                          </svg>
+                        </button>
+                        <button 
+                          v-if="hasRobotRtk"
+                          class="view-switch-btn" 
+                          :class="{ active: navViewType === 'map' }" 
+                          @click.stop="navViewType = 'map'"
+                          title="卫星图"
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor"/>
+                            <rect x="2" y="10" width="4" height="4" rx="0.5"/>
+                            <rect x="18" y="10" width="4" height="4" rx="0.5"/>
+                            <line x1="6" y1="12" x2="9" y2="12"/>
+                            <line x1="15" y1="12" x2="18" y2="12"/>
+                            <path d="M12 15v3"/>
+                            <path d="M9 18h6"/>
+                          </svg>
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -621,9 +761,9 @@
                   </div>
                 </div>
                 <button 
-                  class="map-btn track-btn" 
-                  :class="[isTrackRecording ? 'map-btn-danger' : (!hasNavEnabled || isTrackRunning ? 'map-btn-disabled-visual' : 'map-btn-secondary')]"
-                  :disabled="isTrackRunning || !hasNavEnabled"
+                  class="map-btn map-btn-secondary track-btn" 
+                  :class="{'map-btn-danger': isTrackRecording}"
+                  :disabled="isTrackRunning || !hasNavModeEnabled"
                   v-permission-click-dialog="'nav-trackrecord-create'"
                   @click="handleTrackRecord"
                 >
@@ -715,18 +855,23 @@
               </div>
               <div class="track-record-map">
                 <div class="nav-map-canvas">
-                  <RobotMapViewer
-                    ref="trackRecordMapViewerRef"
-                    :map-name="trackRecordMap"
-                    :robot-pose="robotStore.pose"
-                    :robot-type="selectedVehicleType"
-                    :has-robot-rtk="hasRobotRtk"
-                    :active-track-name="robotStore.cmdStatus?.track === 1 || robotStore.isTracking ? trackRecordLine : ''"
-                    :preview-track-name="previewTrackRecordLine"
-                    :preview-task-point-name="previewTrackRecordTask"
-                    :realtime-scan="robotStore.currentScan"
-                    initial-view-type="pointcloud"
-                  />
+                  <div class="pointcloud-wrapper">
+                    <div class="pointcloud-view">
+                      <ThreePointCloudPreview
+                        ref="navPointCloudPreviewRef"
+                        :points="navPointCloudData"
+                        :loading="navPointCloudLoading"
+                        :loading-text="navPointCloudLoadingText"
+                        :error="navPointCloudError"
+                        :auto-fit-on-data-change="false"
+                        :normalization-params="navPointCloudNormalizationParams"
+                        :navigation-origin="navPointCloudNavigationOrigin"
+                        :robot-pose="robotStore.pose"
+                        :robot-mesh="arrowMesh"
+                        :robot-type="selectedVehicleType"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1590,53 +1735,6 @@
       @close="closeSuccessMessage"
     />
 
-    <!-- MSF 定位模式选择弹窗 -->
-    <Teleport to="body">
-      <div v-if="msfModeDialogVisible" class="recording-dialog-overlay" @click="msfModeDialogVisible = false" style="z-index: 10000;">
-        <div class="recording-dialog-card card msf-mode-dialog" @click.stop style="max-width: 320px; width: 90%;">
-          <div class="recording-dialog-header" style="display: flex; justify-content: space-between; align-items: center;">
-            <span>选择 MSF 定位模式</span>
-            <button class="dialog-close-btn" @click="msfModeDialogVisible = false">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                <path d="M12 4L4 12M4 4L12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-              </svg>
-            </button>
-          </div>
-          <div class="recording-dialog-body" style="padding: 16px 20px;">
-            <div class="msf-mode-options" style="display: flex; flex-direction: column; gap: 10px;">
-              <label 
-                class="msf-mode-option-card"
-                :class="{ active: selectedMsfMode === 3 }"
-                style="display: flex; align-items: center; padding: 10px 14px; background: rgba(12, 42, 62, 0.6); border: 1px solid rgba(103, 213, 253, 0.25); border-radius: 6px; cursor: pointer; transition: all 0.2s ease;"
-              >
-                <input type="radio" v-model="selectedMsfMode" :value="3" style="margin-right: 10px; accent-color: #67d5fd;" />
-                <span style="font-weight: 500; color: #ffffff; font-size: 14px;">融合定位</span>
-              </label>
-
-              <label 
-                class="msf-mode-option-card"
-                :class="{ active: selectedMsfMode === 2 }"
-                style="display: flex; align-items: center; padding: 10px 14px; background: rgba(12, 42, 62, 0.6); border: 1px solid rgba(103, 213, 253, 0.25); border-radius: 8px; cursor: pointer; transition: all 0.2s ease;"
-              >
-                <input type="radio" v-model="selectedMsfMode" :value="2" style="margin-right: 10px; accent-color: #67d5fd;" />
-                <span style="font-weight: 500; color: #ffffff; font-size: 14px;">卫星定位</span>
-              </label>
-            </div>
-          </div>
-          <div class="recording-dialog-actions" style="padding: 12px 16px; display: flex; justify-content: center; gap: 16px; border-top: 1px solid rgba(103, 213, 253, 0.15);">
-            <button class="map-btn map-btn-primary" :disabled="msfModeSubmitting" @click="confirmMsfModeDialog" style="min-width: 84px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
-              <svg v-if="msfModeSubmitting" class="msf-btn-spinner" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
-                <circle cx="12" cy="12" r="10" stroke-opacity="0.25"></circle>
-                <path d="M12 2 a 10 10 0 0 1 10 10"></path>
-              </svg>
-              <span>确定</span>
-            </button>
-            <button class="map-btn map-btn-secondary" :disabled="msfModeSubmitting" @click="msfModeDialogVisible = false" style="min-width: 84px;">取消</button>
-          </div>
-        </div>
-      </div>
-    </Teleport>
-
     <!-- 错误提示 -->
     <ErrorMessage
       :show="errorMessage.show"
@@ -1650,9 +1748,7 @@
 import { ref, onMounted, onActivated, onDeactivated, onUnmounted, nextTick, watch, computed, shallowRef } from 'vue'
 import AMapLoader from '@amap/amap-jsapi-loader'
 import { usePointCloudRenderer } from '../composables/usePointCloudRenderer'
-import { parsePGM, convertImageDataToPGM } from '../composables/useGridMapLoader'
 import ThreePointCloudPreview from '../components/ThreePointCloudPreview.vue'
-import RobotMapViewer from '../components/RobotMapViewer.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import SuccessMessage from '@/components/SuccessMessage.vue'
 import ErrorMessage from '@/components/ErrorMessage.vue'
@@ -1681,7 +1777,6 @@ import { useDeviceStore } from '../stores/device'
 import { useTaskExecutionStore } from '../stores/taskExecution'
 import { usePermissionStore } from '@/stores/permission'
 import { getRobotMapCacheKeys, getRobotContextCacheKeys, refreshMapCache, refreshRobotRelatedCache } from '@/utils/robotBootstrap'
-import { clearInsOriginCache, resolveEffectiveGnssOrigin } from '@/utils/insOrigin'
 
 // WGS84坐标转GCJ-02坐标的转换函数
 const transformGCJ02ToWGS84 = (gcjLng: number, gcjLat: number) => {
@@ -1929,9 +2024,9 @@ const renderRouteEditOnAMap = async () => {
     if (c) {
       const marker = new (AMap as any).CircleMarker({
         center: c,
-        radius: 4.5,
+        radius: 7,
         strokeColor: '#ffffff',
-        strokeWeight: 1.5,
+        strokeWeight: 2,
         fillColor: '#ff9500',
         fillOpacity: 1,
         zIndex: 110,
@@ -1967,9 +2062,9 @@ const renderRouteEditOnAMap = async () => {
       if (!c) return
       const marker = new (AMap as any).CircleMarker({
         center: c,
-        radius: 3.5,
+        radius: 5,
         strokeColor: '#ffffff',
-        strokeWeight: 1.5,
+        strokeWeight: 2,
         fillColor: '#ff9500',
         fillOpacity: 1,
         zIndex: 111,
@@ -2009,9 +2104,9 @@ const renderRouteEditOnAMap = async () => {
         if (!c) return
         const marker = new (AMap as any).CircleMarker({
           center: c,
-          radius: 4.5,
+          radius: 8,
           strokeColor: '#ffffff',
-          strokeWeight: 1.5,
+          strokeWeight: 2,
           fillColor: '#ff9500',
           fillOpacity: 1,
           zIndex: 112,
@@ -2409,8 +2504,6 @@ const trackRecordMap = computed({
 const trackMapList = ref<string[]>([]) // 路线录制页面的地图列表
 const trackRecordLine = ref('')
 const trackRecordTask = ref('')
-const previewTrackRecordLine = ref('')
-const previewTrackRecordTask = ref('')
 
 // 所有循迹任务列表（从API获取）
 const allTrackList = ref<string[]>([])
@@ -2517,10 +2610,6 @@ watch(trackTaskList, (newTasks) => {
 })
 
 const clearTrackPreviewFromPointCloud = async () => {
-  previewTrackRecordLine.value = ''
-  previewTrackRecordTask.value = ''
-  trackRecordMapViewerRef.value?.clearTrackOverlay()
-
   if (!isNavPreviewMode.value) return
 
   isNavPreviewMode.value = false
@@ -2546,15 +2635,6 @@ const clearTrackPreviewFromPointCloud = async () => {
   await nextTick()
   scheduleNavPointCloudRender()
 }
-
-watch(trackRecordTask, async (newTask) => {
-  if (previewTrackRecordLine.value && previewTrackRecordLine.value === trackRecordLine.value) {
-    previewTrackRecordTask.value = newTask
-    if (trackRecordMapViewerRef.value) {
-      await trackRecordMapViewerRef.value.overlayTrackTrajectory(previewTrackRecordLine.value, newTask)
-    }
-  }
-})
 
 // 监听路线录制地图选择变化 - 同步更新路线和任务组列表
 watch(trackRecordMap, async (newMap) => {
@@ -2688,7 +2768,7 @@ const trackRecordDialog = ref({
 })
 
 const handleTrackRecord = () => {
-  if (isTrackRunning.value || !hasNavEnabled.value) {
+  if (isTrackRunning.value || !hasNavModeEnabled.value) {
     return
   }
 
@@ -2857,21 +2937,7 @@ const previewTrackRoute = async (options?: { silentSuccess?: boolean }) => {
   }
   
   try {
-    let blob = await getTrajectoryFile(trackRecordLine.value)
-    if (!blob) {
-      const robotId = deviceStore.selectedRobotId || localStorage.getItem('selected_robot_id') || ''
-      if (robotId) {
-        try {
-          blob = await mapFileApi.downloadTrajectoryFile(robotId, trackRecordLine.value)
-          if (blob) {
-            await saveTrajectoryFile(trackRecordLine.value, blob)
-          }
-        } catch (downloadErr) {
-          console.warn('下载轨迹文件失败:', downloadErr)
-        }
-      }
-    }
-
+    const blob = await getTrajectoryFile(trackRecordLine.value)
     if (!blob) {
       showErrorMessage('未找到轨迹文件，请确认路线是否存在')
       return
@@ -2910,26 +2976,30 @@ const previewTrackRoute = async (options?: { silentSuccess?: boolean }) => {
       return
     }
 
-    const previewTaskPoints: Array<{ x: number; y: number; z: number; name: string }> = []
+    const { centerX, centerY, centerZ, maxRange } = navPointCloudNormalizationParams.value
+    const normalizedTrajectoryPoints = trajectoryPoints.map(p => ({
+      x: (p.x - centerX) / maxRange,
+      y: (p.y - centerY) / maxRange,
+      z: (p.z - centerZ) / maxRange,
+      intensity: 2.0
+    }))
+
+    const previewTaskPoints: Array<{ x: number; y: number; z: number; name: string; intensity: number }> = []
     try {
       const cachedData = localStorage.getItem('all_track_task_list')
       if (cachedData) {
         const allTaskList = extractTrackTaskList(JSON.parse(cachedData))
         const previewTrackName = normalizeTrackName(trackRecordLine.value)
-        const currentTaskGroupName = normalizeTaskPointName(trackRecordTask.value)
         allTaskList
-          .filter((task: any) => {
-            const taskTrackName = normalizeTrackName(String(task.track_name || ''))
-            const taskPointName = normalizeTaskPointName(String(task.task_pointname || task.taskpoint_name || task.task_point_name || task.group_name || task.task_group_name || ''))
-            return taskTrackName === previewTrackName && (!currentTaskGroupName || taskPointName === currentTaskGroupName)
-          })
+          .filter((task: any) => normalizeTrackName(String(task.track_name || '')) === previewTrackName)
           .forEach((task: any, idx: number) => {
             const tx = parseFloat(task.x), ty = parseFloat(task.y), tz = parseFloat(task.z ?? '0')
             if (!isNaN(tx) && !isNaN(ty) && !isNaN(tz)) {
               previewTaskPoints.push({
-                x: tx,
-                y: ty,
-                z: tz,
+                x: (tx - centerX) / maxRange,
+                y: (ty - centerY) / maxRange,
+                z: (tz - centerZ) / maxRange,
+                intensity: 3.0,
                 name: task.type_text || task.preset || `任务点${idx + 1}`
               })
             }
@@ -2939,14 +3009,12 @@ const previewTrackRoute = async (options?: { silentSuccess?: boolean }) => {
       console.warn('加载预览任务点失败:', e)
     }
 
-    // 设置预览路线和任务组，驱动 RobotMapViewer 保持渲染
-    previewTrackRecordLine.value = trackRecordLine.value
-    previewTrackRecordTask.value = trackRecordTask.value
+    const base = baseNavPointCloudData.value.length > 0 ? baseNavPointCloudData.value : []
+    navPointCloudData.value = [...base, ...normalizedTrajectoryPoints, ...previewTaskPoints]
+    lastNavTrackOverlayKey.value = ''
     isNavPreviewMode.value = true
-
-    if (trackRecordMapViewerRef.value) {
-      await trackRecordMapViewerRef.value.overlayTrackTrajectory(trackRecordLine.value, trackRecordTask.value)
-    }
+    await nextTick()
+    scheduleNavPointCloudRender()
 
     if (!silentSuccess) {
       showSuccessMessage(`轨迹预览加载成功 (${trajectoryPoints.length} 个点，${previewTaskPoints.length} 个任务点)`)
@@ -3012,7 +3080,6 @@ type RouteEditPoint = {
   x: number
   y: number
   z: number
-  theta?: number
   snappedIndex?: number
 }
 
@@ -3370,7 +3437,7 @@ const createDefaultRouteEditFileFormat = (): RouteEditFileFormat => ({
   headerLines: [],
   delimiter: 'space',
   columnCount: 6,
-  tailValues: ['0'],
+  tailValues: ['0', '0'],
 })
 
 const parseEditableTrajectoryText = (text: string): { points: RouteEditPoint[]; format: RouteEditFileFormat } => {
@@ -3398,22 +3465,18 @@ const parseEditableTrajectoryText = (text: string): { points: RouteEditPoint[]; 
     const x = Number(parts[1])
     const y = Number(parts[2])
     const z = columnCount === 6 ? Number(parts[3]) : 0
-    const rawTheta = columnCount === 6 ? Number(parts[4]) : Number(parts[3])
-    const theta = Number.isFinite(rawTheta) ? rawTheta : undefined
-
     if (![x, y, z].every(Number.isFinite)) {
       headerLines.push(line)
       continue
     }
 
-    points.push({ x, y, z, theta })
+    points.push({ x, y, z })
     if (!format) {
-      const tailSlice = columnCount === 6 ? parts.slice(5) : parts.slice(4)
       format = {
         headerLines,
         delimiter,
         columnCount,
-        tailValues: tailSlice.length ? tailSlice : ['0'],
+        tailValues: columnCount === 6 ? parts.slice(4) : parts.slice(3),
       }
     }
   }
@@ -3424,7 +3487,7 @@ const parseEditableTrajectoryText = (text: string): { points: RouteEditPoint[]; 
       headerLines,
       delimiter: 'space',
       columnCount: 6,
-      tailValues: ['0'],
+      tailValues: ['0', '0'],
     }
   }
 }
@@ -3508,36 +3571,6 @@ const generateCircularArcPoints = (
   return result
 }
 
-const calculateRoutePointThetas = (points: RouteEditPoint[], breaks: number[] = []): RouteEditPoint[] => {
-  if (points.length === 0) return []
-  const breakSet = new Set(breaks)
-  const result: RouteEditPoint[] = points.map(p => ({ ...p }))
-
-  for (let i = 0; i < result.length; i++) {
-    const isEndOfSegment = (i === result.length - 1) || breakSet.has(i)
-    if (!isEndOfSegment) {
-      const next = result[i + 1]
-      const dx = next.x - result[i].x
-      const dy = next.y - result[i].y
-      if (Math.hypot(dx, dy) > 1e-6) {
-        result[i].theta = Number(Math.atan2(dy, dx).toFixed(6))
-      } else if (i > 0 && !breakSet.has(i - 1) && result[i - 1].theta !== undefined) {
-        result[i].theta = result[i - 1].theta
-      } else if (result[i].theta === undefined) {
-        result[i].theta = 0
-      }
-    } else {
-      if (i > 0 && !breakSet.has(i - 1) && result[i - 1].theta !== undefined) {
-        result[i].theta = result[i - 1].theta
-      } else if (result[i].theta === undefined) {
-        result[i].theta = 0
-      }
-    }
-  }
-
-  return result
-}
-
 const interpolateRouteEditPointsList = (points: RouteEditPoint[], step: number): RouteEditPoint[] => {
   if (points.length < 2) return points
   const result: RouteEditPoint[] = []
@@ -3563,22 +3596,10 @@ const interpolateRouteEditPointsList = (points: RouteEditPoint[], step: number):
           break
         }
         const ratio = curDist / dist
-        
-        let interpTheta = p1.theta
-        if (p1.theta !== undefined && p2.theta !== undefined) {
-          let diff = p2.theta - p1.theta
-          while (diff > Math.PI) diff -= 2 * Math.PI
-          while (diff < -Math.PI) diff += 2 * Math.PI
-          interpTheta = Number((p1.theta + diff * ratio).toFixed(6))
-        } else if (Math.hypot(dx, dy) > 1e-6) {
-          interpTheta = Number(Math.atan2(dy, dx).toFixed(6))
-        }
-
         result.push({
           x: p1.x + dx * ratio,
           y: p1.y + dy * ratio,
           z: p1.z + dz * ratio,
-          theta: interpTheta,
         })
       }
     }
@@ -3594,21 +3615,15 @@ const interpolateRouteEditPointsList = (points: RouteEditPoint[], step: number):
 
 const serializeRouteEditPoints = () => {
   const baseFormat = routeEditFileFormat.value || createDefaultRouteEditFileFormat()
-  let interpolated = interpolateRouteEditPointsList(routeEditPoints.value, routeEditStep.value)
-  interpolated = calculateRoutePointThetas(interpolated, routeEditBreaks.value)
-
+  const interpolated = interpolateRouteEditPointsList(routeEditPoints.value, routeEditStep.value)
   const shouldWriteZ = baseFormat.columnCount === 6 || interpolated.some(point => Math.abs(point.z) > 1e-9)
   const format = shouldWriteZ ? { ...baseFormat, columnCount: 6 as const } : baseFormat
   const separator = format.delimiter === 'comma' ? ',' : ' '
   const lines = [...format.headerLines]
-
   interpolated.forEach((point, index) => {
-    const thetaStr = formatRouteEditNumber(point.theta ?? 0)
-    const tailStr = format.tailValues.length ? format.tailValues : ['0']
-
     const core = format.columnCount === 6
-      ? [String(index), formatRouteEditNumber(point.x), formatRouteEditNumber(point.y), formatRouteEditNumber(point.z), thetaStr, ...tailStr]
-      : [String(index), formatRouteEditNumber(point.x), formatRouteEditNumber(point.y), thetaStr, ...tailStr]
+      ? [String(index), formatRouteEditNumber(point.x), formatRouteEditNumber(point.y), formatRouteEditNumber(point.z), ...(format.tailValues.length ? format.tailValues : ['0', '0'])]
+      : [String(index), formatRouteEditNumber(point.x), formatRouteEditNumber(point.y), ...(format.tailValues.length ? format.tailValues : ['0', '0'])]
     lines.push(core.join(separator))
   })
   return lines.join('\n') + '\n'
@@ -4066,18 +4081,6 @@ const confirmRouteEditCreate = async () => {
       throw new Error('从服务器下载验证失败')
     }
 
-    // 同步新增 寻迹中_关键点0.txt 空文件
-    const emptyKeypointBlob = new Blob([''], { type: 'text/plain;charset=utf-8' })
-    const uploadKeypointSuccess = await mapFileApi.uploadTrajectoryCustomFile(
-      robotId,
-      fullTrackName,
-      '寻迹中_关键点0.txt',
-      emptyKeypointBlob
-    )
-    if (!uploadKeypointSuccess) {
-      throw new Error('同步创建关键点文件(寻迹中_关键点0.txt)失败')
-    }
-
     await saveTrajectoryFile(fullTrackName, downloadedBlob)
     appendRouteEditLocalTrack(fullTrackName)
     routeEditOriginalPoints.value = cloneRouteEditPoints(routeEditPoints.value)
@@ -4413,20 +4416,7 @@ const MIN_TASK_SPEED = 0.3
 const MAX_TASK_SPEED = 1.2
 const taskSpeed = ref(1.0)
 const setSpeedLoading = ref(false)
-const navData = ref<{
-  w: string | number
-  v: string
-  x: number
-  y: number
-  z: number
-  theta: number
-  brake: number
-  lidar: string
-  imu: string
-  satellite: string
-  msfStatus: string
-  insOrigin: string
-}>({
+const navData = ref({
   w: '0.00',
   v: '0.00 m/s',
   x: 0,
@@ -4443,11 +4433,7 @@ const navData = ref<{
 
 const formatSensorMessageStatus = (value: string | number | null | undefined) => {
   if (value == null || value === '') return '未收到'
-  const str = String(value).trim().toLowerCase()
-  if (str === '1' || str === 'true' || str === 'ok' || str === 'received' || str === '收到' || str === 'normal') {
-    return '收到'
-  }
-  return '未收到'
+  return String(value) === '1' ? '收到' : '未收到'
 }
 
 const brakeStatusText = computed(() => {
@@ -4475,58 +4461,11 @@ const navigationEnabled = computed(() => robotStore.cmdStatus?.nav === 1)
 const isTrackTaskRunning = computed(() => taskExecutionStore.isTrackTaskRunning)
 const insEnabled = computed(() => robotStore.cmdStatus?.ins === 1)
 const msfEnabled = computed(() => robotStore.cmdStatus?.msf === 1)
-const hasNavEnabled = computed(() => navigationEnabled.value || insEnabled.value || msfEnabled.value)
+/** 导航 / INS / MSF 任一模式开启 */
+const hasNavModeEnabled = computed(() => navigationEnabled.value || insEnabled.value || msfEnabled.value)
 const selectedVehicleType = computed(() => {
-  return deviceStore.selectedVehicleType || (deviceStore.isVehicle ? 'four_wheel' : 'dog')
+  return deviceStore.selectedRobot?.robot_type || localStorage.getItem('selected_vehicle_type') || 'dog'
 })
-
-// 格式化/同步 W 角速度与 V 线速度数据（来自 speed_status 中的 w 与 v，参考首页当前速度数据逻辑）
-const syncNavSpeedData = () => {
-  // 1. W 角速度（来自 speed_status w）
-  const rawW = robotStore.speedStatus?.w
-  if (typeof rawW === 'number' && Number.isFinite(rawW)) {
-    const normalizedW = Math.abs(rawW) < 0.005 ? 0 : rawW
-    navData.value.w = normalizedW.toFixed(2)
-  } else {
-    navData.value.w = '0.00'
-  }
-
-  // 2. V 线速度（来自 speed_status v，参考 Home.vue 首页逻辑）
-  if (selectedVehicleType.value === 'four_wheel') {
-    const rawV = robotStore.speedStatus?.v
-    if (typeof rawV === 'number' && Number.isFinite(rawV)) {
-      const normalizedV = Math.abs(rawV) < 0.005 ? 0 : rawV
-      navData.value.v = `${normalizedV.toFixed(2)} m/s`
-    } else {
-      navData.value.v = '--'
-    }
-    return
-  }
-
-  // 非四轮底盘（如机器狗）：优先使用 speed_status.v，若无则备选使用 motionState leg_odom_vel
-  const rawV = robotStore.speedStatus?.v
-  if (typeof rawV === 'number' && Number.isFinite(rawV)) {
-    const normalizedV = Math.abs(rawV) < 0.005 ? 0 : rawV
-    navData.value.v = `${normalizedV.toFixed(2)} m/s`
-  } else {
-    const velocity = robotStore.motionState?.leg_odom_vel
-    const vx = Array.isArray(velocity) ? velocity[0] : undefined
-    if (typeof vx === 'number' && Number.isFinite(vx)) {
-      const normalizedVx = Math.abs(vx) < 0.005 ? 0 : vx
-      navData.value.v = `${normalizedVx.toFixed(2)} m/s`
-    } else {
-      navData.value.v = '--'
-    }
-  }
-}
-
-watch(
-  [() => robotStore.speedStatus, () => robotStore.motionState, selectedVehicleType],
-  () => {
-    syncNavSpeedData()
-  },
-  { immediate: true, deep: true }
-)
 const hasRobotRtk = computed(() => {
   const robot = deviceStore.selectedRobot as any
   const extraRaw = robot?.extra_data ?? null
@@ -4583,75 +4522,45 @@ watch(() => robotStore.cmdStatus?.ins_origin, (val) => {
   navData.value.insOrigin = val === 1 ? '已初始化' : '未初始化'
 }, { immediate: true })
 
-// 传感器状态超时保持时间（毫秒），防止高频消息刷新或轻微丢帧引起状态在“收到”与“未收到”之间来回抖动
-const SENSOR_ACTIVE_TIMEOUT = 3500
+watch(() => robotStore.sensorStatus, (status) => {
+  navData.value.lidar = formatSensorMessageStatus(status?.lidar_msg)
+  navData.value.imu = formatSensorMessageStatus(status?.imu_msg)
+  navData.value.satellite = formatSensorMessageStatus(status?.gps_msg)
+}, { immediate: true, deep: true })
 
-// 统一判断激光雷达是否收到数据（融合显式状态码与实时点云流/点云时间戳）
-const isLidarSensorActive = computed(() => {
-  if (!robotStore.isOnline) return false
-  if (robotStore.sensorStatus?.lidar_msg === '1') return true
-  const now = Date.now()
-  if (robotStore.lastLidarActiveTime && (now - robotStore.lastLidarActiveTime < SENSOR_ACTIVE_TIMEOUT)) {
-    return true
-  }
-  if (robotStore.currentScan?.data && robotStore.currentScan.data.length > 0) {
-    return true
-  }
-  return false
-})
-
-// 统一判断IMU是否收到数据（融合显式状态码与实时IMU数据帧）
-const isImuSensorActive = computed(() => {
-  if (!robotStore.isOnline) return false
-  if (robotStore.sensorStatus?.imu_msg === '1') return true
-  const now = Date.now()
-  if (robotStore.lastImuActiveTime && (now - robotStore.lastImuActiveTime < SENSOR_ACTIVE_TIMEOUT)) {
-    return true
-  }
-  if (robotStore.sensorData?.imu_data) {
-    return true
-  }
-  return false
-})
-
-// 统一判断卫星/GPS是否收到数据（融合显式状态码与GPS消息）
-const isGpsSensorActive = computed(() => {
-  if (!robotStore.isOnline) return false
-  if (robotStore.sensorStatus?.gps_msg === '1') return true
-  const now = Date.now()
-  if (robotStore.lastGpsActiveTime && (now - robotStore.lastGpsActiveTime < SENSOR_ACTIVE_TIMEOUT)) {
-    return true
-  }
-  if (robotStore.gpsMessage) {
-    return true
-  }
-  return false
-})
-
-const syncNavSensorStatuses = () => {
-  navData.value.lidar = isLidarSensorActive.value ? '收到' : '未收到'
-  navData.value.imu = isImuSensorActive.value ? '收到' : '未收到'
-  navData.value.satellite = isGpsSensorActive.value ? '收到' : '未收到'
-}
-
+// 监听 WebSocket 实时速度状态（speed_status 消息中的 v 和 w）
 watch(
-  [
-    () => robotStore.sensorStatus,
-    () => robotStore.lastLidarActiveTime,
-    () => robotStore.lastImuActiveTime,
-    () => robotStore.lastGpsActiveTime,
-    () => robotStore.currentScan,
-    () => robotStore.sensorData,
-    () => robotStore.gpsMessage,
-    () => robotStore.isOnline
-  ],
+  [() => robotStore.speedStatus, () => robotStore.motionState, selectedVehicleType],
   () => {
-    syncNavSensorStatuses()
+    if (selectedVehicleType.value === 'four_wheel') {
+      const speed = robotStore.speedStatus
+      if (speed) {
+        const v = typeof speed.v === 'number' && Number.isFinite(speed.v) ? (Math.abs(speed.v) < 0.005 ? 0 : speed.v) : 0
+        const w = typeof speed.w === 'number' && Number.isFinite(speed.w) ? (Math.abs(speed.w) < 0.005 ? 0 : speed.w) : 0
+        navData.value.v = `${v.toFixed(2)} m/s`
+        navData.value.w = w.toFixed(2) as any
+        return
+      }
+    } else {
+      // 优先读取 speedStatus，回退读取 motionState 腿部里程计
+      const speed = robotStore.speedStatus
+      if (speed && typeof speed.v === 'number') {
+        const v = Math.abs(speed.v) < 0.005 ? 0 : speed.v
+        const w = typeof speed.w === 'number' && Number.isFinite(speed.w) ? (Math.abs(speed.w) < 0.005 ? 0 : speed.w) : 0
+        navData.value.v = `${v.toFixed(2)} m/s`
+        navData.value.w = w.toFixed(2) as any
+        return
+      }
+      const vel = robotStore.motionState?.leg_odom_vel
+      const vx = Array.isArray(vel) ? vel[0] : undefined
+      if (typeof vx === 'number' && Number.isFinite(vx)) {
+        const normalizedVx = Math.abs(vx) < 0.005 ? 0 : vx
+        navData.value.v = `${normalizedVx.toFixed(2)} m/s`
+      }
+    }
   },
   { immediate: true, deep: true }
 )
-
-let navSensorStatusTimer: ReturnType<typeof setInterval> | null = null
 
 const navigationLoading = ref(false)
 // isMapSelectionLocked 改为使用 taskExecutionStore 统一计算（nav/ins/msf 任一开启则锁定）
@@ -4751,11 +4660,6 @@ const handleToggleNavStop = async () => {
 }
 
 const handleStartINS = () => {
-  if (!hasRobotRtk.value) {
-    showErrorMessage('当前机器人未搭载RTK设备，无法操作INS')
-    return
-  }
-
   if (navigationEnabled.value || msfEnabled.value) {
     showErrorMessage('请先关闭导航或MSF')
     return
@@ -4786,16 +4690,6 @@ const handleStartINS = () => {
 }
 
 const handleInitINS = () => {
-  if (!hasRobotRtk.value) {
-    showErrorMessage('当前机器人未搭载RTK设备，无法进行INS初始化')
-    return
-  }
-
-  if (navigationEnabled.value || msfEnabled.value) {
-    showErrorMessage('请先关闭导航或MSF')
-    return
-  }
-
   showConfirmDialog({
     title: 'INS初始化',
     message: '确定要进行INS初始化吗？',
@@ -4807,98 +4701,20 @@ const handleInitINS = () => {
           return
         }
 
-        const res: any = await navigationApi.setInsOrigin(robotId, {
+        await navigationApi.initINS(robotId, {
           action: 1
         })
         
-        // 解析返回数据（兼容直接返回或嵌套在 response 中的结构）
-        const payload = res?.response || res
-        const msgObj = payload?.msg || res?.msg
-
-        // 检查返回结构是否有报错
-        if (msgObj) {
-          if (typeof msgObj === 'object') {
-            const { result, error_msg, error_code } = msgObj
-            if (result === 0 || (error_code !== undefined && error_code !== 0)) {
-              const errMsg = error_msg || res?.message || 'INS初始化失败'
-              console.error('INS初始化失败:', errMsg, res)
-              showErrorMessage(errMsg)
-              return
-            }
-          } else if (typeof msgObj === 'string' && msgObj !== 'success') {
-            showErrorMessage(msgObj)
-            return
-          }
-        }
-
-        // 成功提示：优先展示后端返回的 message 或 error_msg 文案
-        const successMsg =
-          (typeof msgObj === 'object' && msgObj?.result === 1 && msgObj?.error_msg) ||
-          res?.message ||
-          'INS初始化成功'
-
-        showSuccessMessage(successMsg)
-        clearInsOriginCache(robotId)
-        void robotStore.syncInsOrigin(robotId)
-      } catch (err: any) {
+        showSuccessMessage('INS初始化指令已发送')
+      } catch (err) {
         console.error('INS初始化失败:', err)
-        const errMsg =
-          err?.msg?.error_msg ||
-          err?.response?.msg?.error_msg ||
-          (typeof err?.msg === 'string' ? err.msg : null) ||
-          err?.response?.data?.msg?.error_msg ||
-          err?.response?.data?.response?.msg?.error_msg ||
-          (typeof err?.response?.data?.msg === 'string' ? err.response.data.msg : null) ||
-          err?.response?.data?.message ||
-          err?.response?.data?.detail ||
-          err?.detail ||
-          err?.message ||
-          'INS初始化失败'
-        showErrorMessage(errMsg)
+        showErrorMessage('INS初始化失败')
       }
     }
   })
 }
 
-const msfModeDialogVisible = ref(false)
-const selectedMsfMode = ref<number>(3)
-const msfModeSubmitting = ref(false)
-
-const confirmMsfModeDialog = async () => {
-  if (!hasRobotRtk.value) {
-    showErrorMessage('当前机器人未搭载RTK设备，无法开启MSF')
-    return
-  }
-
-  try {
-    msfModeSubmitting.value = true
-    const robotId = deviceStore.selectedRobotId
-    if (!robotId) {
-      showErrorMessage('未选择机器人')
-      return
-    }
-
-    await navigationApi.msfControl(robotId, {
-      action: 1,
-      mode: selectedMsfMode.value,
-      session: selectedNavMap.value
-    })
-    showSuccessMessage('开启MSF成功')
-    msfModeDialogVisible.value = false
-  } catch (err) {
-    console.error('开启MSF失败:', err)
-    showErrorMessage('开启MSF失败')
-  } finally {
-    msfModeSubmitting.value = false
-  }
-}
-
 const handleStartMSF = () => {
-  if (!hasRobotRtk.value) {
-    showErrorMessage('当前机器人未搭载RTK设备，无法操作MSF')
-    return
-  }
-
   if (navigationEnabled.value || insEnabled.value) {
     showErrorMessage('请先关闭导航或INS')
     return
@@ -4909,34 +4725,30 @@ const handleStartMSF = () => {
     return
   }
 
-  if (msfEnabled.value) {
-    showConfirmDialog({
-      title: '关闭MSF',
-      message: '确定要关闭MSF吗？',
-      onConfirm: async () => {
-        try {
-          const robotId = deviceStore.selectedRobotId
-          if (!robotId) {
-            showErrorMessage('未选择机器人')
-            return
-          }
-
-          await navigationApi.msfControl(robotId, {
-            action: 0,
-            mode: 3,
-            session: selectedNavMap.value
-          })
-          showSuccessMessage('关闭MSF成功')
-        } catch (err) {
-          console.error('关闭MSF失败:', err)
-          showErrorMessage('关闭MSF失败')
+  const action = msfEnabled.value ? '关闭' : '开启'
+  showConfirmDialog({
+    title: `${action}MSF`,
+    message: `确定要${action}MSF吗？`,
+    onConfirm: async () => {
+      try {
+        const robotId = deviceStore.selectedRobotId
+        if (!robotId) {
+          showErrorMessage('未选择机器人')
+          return
         }
+
+        await navigationApi.msfControl(robotId, {
+          action: msfEnabled.value ? 0 : 1,
+          mode: 3,
+          session: selectedNavMap.value
+        })
+        showSuccessMessage(`${action}MSF成功`)
+      } catch (err) {
+        console.error(`${action}MSF失败:`, err)
+        showErrorMessage(`${action}MSF失败`)
       }
-    })
-  } else {
-    selectedMsfMode.value = 3
-    msfModeDialogVisible.value = true
-  }
+    }
+  })
 }
 
 const handleCircleMode = () => {
@@ -5402,119 +5214,8 @@ const navPointCloudError = ref('')
 const navPointCloudNavigationOrigin = ref<{ x: number; y: number; z: number } | null>(null)
 const arrowMesh = ref<MeshData | null>(null)
 const navPointCloudPreviewRef = ref<InstanceType<typeof ThreePointCloudPreview> | null>(null)
-const navMapViewerRef = ref<InstanceType<typeof RobotMapViewer> | null>(null)
-const trackRecordMapViewerRef = ref<InstanceType<typeof RobotMapViewer> | null>(null)
 const lastLoadedNavPointCloudMap = ref('')
 let navPointCloudLoadToken = 0
-const selectedNavPcdDensity = ref<'sparse' | 'fine'>('sparse')
-const selectedNavPcdColorMode = ref<'gradient' | 'classic'>(
-  (localStorage.getItem('pcd_color_mode') as 'gradient' | 'classic') || 'classic'
-)
-watch(selectedNavPcdColorMode, (val) => {
-  if (val) localStorage.setItem('pcd_color_mode', val)
-})
-const currentLoadedNavPcdFileName = ref('tinyMap.pcd')
-
-const switchNavPcdDensity = async (densityKey: 'sparse' | 'fine') => {
-  const mapName = selectedNavMap.value
-  if (!mapName) {
-    showErrorMessage('请先选择地图')
-    return
-  }
-
-  const fileName = densityKey === 'fine' ? 'finalCloud.pcd' : 'tinyMap.pcd'
-  const label = densityKey === 'fine' ? '精细' : '稀疏'
-  const robotId = deviceStore.selectedRobotId || localStorage.getItem('selected_robot_id') || ''
-
-  // 1. 无错误且已是当前激活渲染的文件时，无需重复加载
-  if (!navPointCloudError.value && selectedNavPcdDensity.value === densityKey && navPointCloudData.value.length > 0 && currentLoadedNavPcdFileName.value === fileName) {
-    return
-  }
-
-  // 2. 内存命中快速恢复：若已有目标文件数据（如精细失败后切回稀疏），秒级恢复已有渲染并清除报错
-  if (currentLoadedNavPcdFileName.value === fileName && baseNavPointCloudData.value.length > 0) {
-    selectedNavPcdDensity.value = densityKey
-    navPointCloudError.value = ''
-    navPointCloudLoading.value = false
-    navPointCloudData.value = [...baseNavPointCloudData.value]
-    nextTick(() => {
-      navPointCloudPreviewRef.value?.fitCameraToScene?.()
-    })
-    return
-  }
-
-  const prevDensity = selectedNavPcdDensity.value
-  const prevFileName = currentLoadedNavPcdFileName.value
-
-  selectedNavPcdDensity.value = densityKey
-  navPointCloudLoading.value = true
-  navPointCloudLoadingText.value = `正在加载${label}点云地图...`
-  navPointCloudError.value = ''
-
-  try {
-    let pcdBlob = await getMapFile(mapName, fileName)
-
-    if (!pcdBlob || pcdBlob.size === 0) {
-      if (!robotId) {
-        throw new Error('未选择机器人，无法下载地图')
-      }
-      navPointCloudLoadingText.value = `正在下载${label}点云地图(${fileName})...`
-      pcdBlob = await mapFileApi.downloadMapFile(robotId, mapName, fileName)
-      if (pcdBlob && pcdBlob.size > 0) {
-        await saveMapFile(mapName, fileName, pcdBlob)
-      }
-    }
-
-    if (!pcdBlob || pcdBlob.size === 0) {
-      throw new Error(`未找到${label}点云地图文件(${fileName})`)
-    }
-
-    navPointCloudLoadingText.value = `正在解析${label}点云地图...`
-    const arrayBuffer = await pcdBlob.arrayBuffer()
-    const result = await parsePcdBufferInWorker(arrayBuffer)
-    navPointCloudData.value = result.points
-    baseNavPointCloudData.value = result.points
-    navPointCloudNormalizationParams.value = result.normParams
-    currentLoadedNavPcdFileName.value = fileName
-    navPointCloudLoading.value = false
-
-    const trackNameFromStatus = normalizeTrackName(robotStore.cmdStatus?.track_info?.track_name || '')
-    const shouldOverlayTrack = robotStore.cmdStatus?.track === 1 && !!trackNameFromStatus
-    if (shouldOverlayTrack) {
-      activeNavOverlayTrackName.value = trackNameFromStatus
-      await overlayNavTrackTrajectory(trackNameFromStatus)
-    } else if (robotStore.isPointTaskRunning) {
-      await fetchNavPointTaskList()
-      const runningPointTaskName = String(robotStore.taskStatus?.task_name || '').trim()
-      let matched = filteredNavPointTaskList.value.find(task => String(task.task_name || '').trim() === runningPointTaskName)
-      if (!matched && activeNavOverlayPointTaskId.value) {
-        matched = navPointTaskList.value.find(task => String(task.task_id) === String(activeNavOverlayPointTaskId.value))
-      }
-      if (matched) {
-        selectedNavPointTaskId.value = matched.task_id
-        activeNavOverlayPointTaskId.value = matched.task_id
-        await overlayNavPointTaskWaypoints(matched.task_id, matched.task_name)
-      }
-    }
-
-    nextTick(() => {
-      navPointCloudPreviewRef.value?.fitCameraToScene?.()
-    })
-  } catch (err: any) {
-    console.error(`[导航点云] 切换到${label}地图失败:`, err)
-    const errText = err?.message || String(err)
-    if (baseNavPointCloudData.value.length > 0 && prevFileName === currentLoadedNavPcdFileName.value) {
-      selectedNavPcdDensity.value = prevDensity
-      navPointCloudError.value = ''
-      navPointCloudData.value = [...baseNavPointCloudData.value]
-      showErrorMessage(`${errText}，已保留当前地图`)
-    } else {
-      navPointCloudError.value = `加载${label}点云地图失败: ` + errText
-      showErrorMessage(`加载${label}点云地图失败: ` + errText)
-    }
-    navPointCloudLoading.value = false
-  }
-}
 
 // 导航地图多视图切换 (点云图、栅格图、卫星图)
 const navViewType = ref<'pointcloud' | 'grid' | 'map'>('pointcloud')
@@ -6195,12 +5896,7 @@ const overlayNavTrackTrajectory = async (trackName: string) => {
       navRobotTaskpointMarkers.value = []
       
       const AMap = navAmapApiRef
-      const currentRobotId = deviceStore.selectedRobotId || localStorage.getItem('selected_robot_id') || ''
-      const gnssOrigin = await resolveEffectiveGnssOrigin(selectedNavMap.value, currentRobotId, {
-        isInsRunning: robotStore.cmdStatus?.ins === 1 || robotStore.isInsRunning,
-        isTracking: robotStore.cmdStatus?.track === 1 || robotStore.isTracking,
-        loadMapGnssOrigin: loadGnssOrigin
-      })
+      const gnssOrigin = await loadGnssOrigin(selectedNavMap.value)
       
       // 转换轨迹点
       const mapPath: [number, number][] = []
@@ -6212,19 +5908,15 @@ const overlayNavTrackTrajectory = async (trackName: string) => {
         }
       })
       
-      // 画轨迹线（参考导航路线风格）
+      // 画轨迹线
       if (mapPath.length > 1) {
         navRobotTrajectoryPolyline.value = new AMap.Polyline({
           path: mapPath,
-          strokeColor: '#30b85b', // 导航路线高亮绿
-          strokeWeight: 8,
-          strokeOpacity: 0.95,
+          strokeColor: '#39b54a', // 亮绿色
+          strokeWeight: 4,
+          strokeOpacity: 0.85,
           strokeStyle: 'solid',
           lineJoin: 'round',
-          lineCap: 'round',
-          isOutline: true,
-          outlineColor: '#135336', // 深绿质感描边
-          borderWeight: 2,
           showDir: true,
           zIndex: 105 // 确保折线层级低于底图的文字标注图层 (115)
         })
@@ -6243,8 +5935,8 @@ const overlayNavTrackTrajectory = async (trackName: string) => {
             anchor: 'center',
             content: `
               <div class="robot-map-taskpoint" title="${p.name}">
+                <div class="taskpoint-dot">${index + 1}</div>
                 <div class="taskpoint-label">${p.name}</div>
-                <div class="taskpoint-dot"></div>
               </div>
             `
           })
@@ -6497,9 +6189,7 @@ const refreshNavPointCloud = async (mapName?: string, options?: { silent?: boole
   const silentRefresh = !!options?.silent && hasExistingPointCloud && !isMapChanged
 
   if (isMapChanged) {
-    // 切换地图时重置密度模式为稀疏并清空旧点云，避免先看到旧/默认点云再跳变。
-    selectedNavPcdDensity.value = 'sparse'
-    currentLoadedNavPcdFileName.value = 'tinyMap.pcd'
+    // 切换地图时先清空旧点云，避免进入页面先看到旧/默认点云再跳变。
     navPointCloudData.value = []
     baseNavPointCloudData.value = []
   }
@@ -6513,10 +6203,9 @@ const refreshNavPointCloud = async (mapName?: string, options?: { silent?: boole
   navPointCloudError.value = ''
   console.log('开始加载导航点云数据，地图:', targetMap)
   
-  const targetPcdFileName = selectedNavPcdDensity.value === 'fine' ? 'finalCloud.pcd' : 'tinyMap.pcd'
   try {
     // 1. 尝试从 IndexedDB 获取
-    let blob = await getMapFile(targetMap, targetPcdFileName)
+    let blob = await getMapFile(targetMap, 'tinyMap.pcd')
     
     // 2. 如果缓存中没有，尝试下载
     if (!blob) {
@@ -6524,7 +6213,7 @@ const refreshNavPointCloud = async (mapName?: string, options?: { silent?: boole
         navPointCloudLoadingText.value = '地图文件下载中...'
         console.log('本地缓存未找到点云文件，尝试下载...')
         await downloadMapFiles(targetMap)
-        blob = await getMapFile(targetMap, targetPcdFileName)
+        blob = await getMapFile(targetMap, 'tinyMap.pcd')
       } catch (downloadErr) {
         console.error('下载地图文件失败:', downloadErr)
       }
@@ -6744,19 +6433,7 @@ const updateNavRobotMapMarker = (shouldCenter = false) => {
   const gcj = transformWGS84ToGCJ02(wgsLng, wgsLat)
   const AMap = navAmapApiRef
 
-  // 机器人朝向角度 (仅在开启 INS 模式时，才使用 GPS 数据中的 heading 航向角；未开启 INS 时使用 SLAM pose.theta)
-  const isInsEnabled = robotStore.cmdStatus?.ins === 1
-  let headingRad: number | null = null
-  if (isInsEnabled) {
-    const gpsHeading = gps?.heading
-    if (gpsHeading !== undefined && gpsHeading !== null && gpsHeading !== '') {
-      const h = Number(gpsHeading)
-      if (Number.isFinite(h)) {
-        headingRad = h
-      }
-    }
-  }
-  const theta = headingRad !== null ? headingRad : (robotStore.pose?.theta ?? robotStore.effectiveTheta)
+  const theta = robotStore.pose?.theta
   const angle = typeof theta === 'number' && Number.isFinite(theta) ? theta * (180 / Math.PI) : 0
   const labelText = selectedVehicleType.value === 'four_wheel' ? '无人车' : '机器狗'
 
@@ -6766,25 +6443,11 @@ const updateNavRobotMapMarker = (shouldCenter = false) => {
       title: labelText,
       content: `
         <div class="robot-location-indicator">
-          <svg class="robot-nav-arrow" width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" style="transform: rotate(${angle}deg); transform-origin: center; display: block;">
-          <defs>
-            <linearGradient id="navManageArrowLeft" x1="6" y1="20" x2="20" y2="20" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#ff77ed"/>
-                <stop offset="100%" stop-color="#e024c3"/>
-              </linearGradient>
-              <linearGradient id="navManageArrowRight" x1="20" y1="20" x2="34" y2="20" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#c026d3"/>
-                <stop offset="100%" stop-color="#86198f"/>
-              </linearGradient>
-            <filter id="navManageShadow" x="-20%" y="-20%" width="140%" height="140%">
-              <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#000000" flood-opacity="0.5"/>
-            </filter>
-          </defs>
-          <path d="M20 4L7 35L20 27L33 35L20 4Z" fill="#c026d3" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" filter="url(#navManageShadow)"/>
-          <path d="M20 4L7 35L20 27Z" fill="url(#navManageArrowLeft)"/>
-          <path d="M20 4L20 27L33 35Z" fill="url(#navManageArrowRight)"/>
-          <path d="M20 5L20 26.5" stroke="rgba(255,255,255,0.7)" stroke-width="1.2" stroke-linecap="round"/>
-        </svg>
+          <svg width="36" height="36" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg" style="transform: rotate(${angle}deg); transform-origin: center; display: block;">
+            <path d="M18 5L12 14H24Z" fill="#00a0e9"/>
+            <circle cx="18" cy="18" r="9.5" fill="#ffffff" stroke="rgba(0,0,0,0.1)" stroke-width="0.5"/>
+            <circle cx="18" cy="18" r="7.5" fill="#00a0e9"/>
+          </svg>
           <div class="robot-location-label">${labelText}</div>
         </div>
       `,
@@ -6798,24 +6461,10 @@ const updateNavRobotMapMarker = (shouldCenter = false) => {
     navRobotMarker.setAngle(0)
     navRobotMarker.setContent(`
       <div class="robot-location-indicator">
-        <svg class="robot-nav-arrow" width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" style="transform: rotate(${angle}deg); transform-origin: center; display: block;">
-          <defs>
-            <linearGradient id="navManageArrowLeft" x1="6" y1="20" x2="20" y2="20" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#ff77ed"/>
-                <stop offset="100%" stop-color="#e024c3"/>
-              </linearGradient>
-              <linearGradient id="navManageArrowRight" x1="20" y1="20" x2="34" y2="20" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#c026d3"/>
-                <stop offset="100%" stop-color="#86198f"/>
-              </linearGradient>
-            <filter id="navManageShadow" x="-20%" y="-20%" width="140%" height="140%">
-              <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#000000" flood-opacity="0.5"/>
-            </filter>
-          </defs>
-          <path d="M20 4L7 35L20 27L33 35L20 4Z" fill="#c026d3" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" filter="url(#navManageShadow)"/>
-          <path d="M20 4L7 35L20 27Z" fill="url(#navManageArrowLeft)"/>
-          <path d="M20 4L20 27L33 35Z" fill="url(#navManageArrowRight)"/>
-          <path d="M20 5L20 26.5" stroke="rgba(255,255,255,0.7)" stroke-width="1.2" stroke-linecap="round"/>
+        <svg width="36" height="36" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg" style="transform: rotate(${angle}deg); transform-origin: center; display: block;">
+          <path d="M18 5L12 14H24Z" fill="#00a0e9"/>
+          <circle cx="18" cy="18" r="9.5" fill="#ffffff" stroke="rgba(0,0,0,0.1)" stroke-width="0.5"/>
+          <circle cx="18" cy="18" r="7.5" fill="#00a0e9"/>
         </svg>
         <div class="robot-location-label">${labelText}</div>
       </div>
@@ -7000,10 +6649,112 @@ const loadAndDrawNavGridMap = async (mapName?: string) => {
     }
     
     const buffer = await pgmBlob.arrayBuffer()
-    const parsed = parsePGM(buffer, true)
-    navGridMapWidth.value = parsed.width
-    navGridMapHeight.value = parsed.height
-    navGridMapOffscreenCanvas.value = parsed.offscreenCanvas
+    const bytes = new Uint8Array(buffer)
+    
+    // 解析PGM头部
+    let ptr = 0
+    let tokenCount = 0
+    let inComment = false
+    let headerTokens: string[] = []
+    
+    while (ptr < bytes.length && tokenCount < 4) {
+        const char = String.fromCharCode(bytes[ptr])
+        if (inComment) {
+            if (char === '\n') inComment = false
+            ptr++
+            continue
+        }
+        if (char === '#') {
+            inComment = true
+            ptr++
+            continue
+        }
+        if (/\s/.test(char)) {
+            ptr++
+            continue
+        }
+        let tokenStart = ptr
+        while (ptr < bytes.length && !/\s/.test(String.fromCharCode(bytes[ptr]))) {
+            ptr++
+        }
+        let token = String.fromCharCode(...bytes.subarray(tokenStart, ptr))
+        headerTokens.push(token)
+        tokenCount++
+    }
+    
+    if (ptr < bytes.length && /\s/.test(String.fromCharCode(bytes[ptr]))) {
+        ptr++
+    }
+    let dataStart = ptr
+    
+    const magic = headerTokens[0]
+    const width = parseInt(headerTokens[1])
+    const height = parseInt(headerTokens[2])
+    const maxVal = parseInt(headerTokens[3]) || 255
+    
+    navGridMapWidth.value = width
+    navGridMapHeight.value = height
+    
+    const offscreen = document.createElement('canvas')
+    offscreen.width = width
+    offscreen.height = height
+    const offscreenCtx = offscreen.getContext('2d')
+    if (!offscreenCtx) return
+    
+    const imageData = offscreenCtx.createImageData(width, height)
+    
+    if (magic === 'P5') {
+      let p = dataStart
+      for (let idx = 0; idx < width * height; idx++) {
+        if (p >= bytes.length) break
+        const v = bytes[p++]
+        const c = v
+        const off = idx * 4
+        imageData.data[off] = c
+        imageData.data[off + 1] = c
+        imageData.data[off + 2] = c
+        imageData.data[off + 3] = 255
+      }
+    } else if (magic === 'P2') {
+      const textDecoder = new TextDecoder()
+      const asciiData = textDecoder.decode(bytes.subarray(dataStart))
+      const tokens = asciiData.trim().split(/\s+/)
+      
+      for (let idx = 0; idx < width * height; idx++) {
+        if (idx >= tokens.length) break
+        const v = parseInt(tokens[idx], 10)
+        const c = Math.floor((v / maxVal) * 255)
+        
+        const off = idx * 4
+        imageData.data[off] = c
+        imageData.data[off + 1] = c
+        imageData.data[off + 2] = c
+        imageData.data[off + 3] = 255
+      }
+    } else {
+      throw new Error('不支持的PGM格式: ' + magic)
+    }
+    
+    // 黑白映射优化显示
+    for (let k = 0; k < imageData.data.length; k += 4) {
+      const g = imageData.data[k]
+      if (g === 205) {
+        imageData.data[k] = 205
+        imageData.data[k + 1] = 205
+        imageData.data[k + 2] = 205
+      } else if (g < 128) {
+        imageData.data[k] = 0
+        imageData.data[k + 1] = 0
+        imageData.data[k + 2] = 0
+      } else {
+        imageData.data[k] = 255
+        imageData.data[k + 1] = 255
+        imageData.data[k + 2] = 255
+      }
+    }
+    
+    offscreenCtx.putImageData(imageData, 0, 0)
+    navGridMapOffscreenCanvas.value = offscreen
     navGridMapLoading.value = false
     drawNavGridMapCanvas()
   } catch (err) {
@@ -7414,7 +7165,7 @@ const drawRouteEditOnGrid = (
   if (points.length > 0 && (routeEditMode.value === 'draw' || routeEditCreateMode.value)) {
     const sp = toCanvas(points[points.length - 1])
     ctx.beginPath()
-    ctx.arc(sp.x, sp.y, 4 / zoom, 0, Math.PI * 2)
+    ctx.arc(sp.x, sp.y, Math.max(2.5, 4 / zoom), 0, Math.PI * 2)
     ctx.fillStyle = '#ff9500'
     ctx.fill()
   }
@@ -7423,7 +7174,7 @@ const drawRouteEditOnGrid = (
   if (draftPoints.length > 0) {
     const sp = toCanvas(draftPoints[draftPoints.length - 1])
     ctx.beginPath()
-    ctx.arc(sp.x, sp.y, 3 / zoom, 0, Math.PI * 2)
+    ctx.arc(sp.x, sp.y, Math.max(2.0, 3 / zoom), 0, Math.PI * 2)
     ctx.fillStyle = '#ffffff'
     ctx.strokeStyle = '#ff9500'
     ctx.lineWidth = 1 / zoom
@@ -7437,10 +7188,10 @@ const drawRouteEditOnGrid = (
       if (isValidRouteEditIndex(idx) && idx < points.length) {
         const sp = toCanvas(points[idx])
         ctx.beginPath()
-        ctx.arc(sp.x, sp.y, 4.5 / zoom, 0, Math.PI * 2)
+        ctx.arc(sp.x, sp.y, Math.max(4.0, 7 / zoom), 0, Math.PI * 2)
         ctx.fillStyle = '#ff9500'
         ctx.strokeStyle = '#ffffff'
-        ctx.lineWidth = 1.0 / zoom
+        ctx.lineWidth = 1.5 / zoom
         ctx.fill()
         ctx.stroke()
       }
@@ -7599,7 +7350,7 @@ watch(hasRobotRtk, (hasRtk) => {
 })
 
 watch(selectedNavMap, async (newMap) => {
-  if (newMap && currentTab.value === 'track_edit') {
+  if (newMap) {
     if (navViewType.value === 'grid') {
       await loadAndDrawNavGridMap()
     } else if (navViewType.value === 'map') {
@@ -7628,56 +7379,56 @@ watch(selectedNavMap, async (newMap) => {
 const initNavPointCloud = async () => {
   navPointCloudInitialized = true
   const targetMap = selectedNavMap.value
-  if (targetMap && currentTab.value === 'track_edit') {
+  if (targetMap) {
     await refreshNavPointCloud(targetMap, { silent: true })
   }
 }
 
+watch(navPointCloudData, () => {
+  scheduleNavPointCloudRender()
+})
+
+watch(navPointCloudCanvas, (canvas) => {
+  if (canvas && navPointCloudData.value.length > 0) {
+    scheduleNavPointCloudRender()
+  }
+})
+
 watch(() => robotStore.pose, () => {
-  if (currentTab.value === 'track_edit') {
-    if (navViewType.value === 'grid' && navGridMapCanvasRef.value) {
-      drawNavGridMapCanvas()
-    }
-    if (navViewType.value === 'map') {
-      updateNavRobotMapMarker(false)
-    }
+  if (navPointCloudData.value.length > 0) {
+    scheduleNavPointCloudRender()
+  }
+  if (navViewType.value === 'grid' && navGridMapCanvasRef.value) {
+    drawNavGridMapCanvas()
+  }
+  if (navViewType.value === 'map') {
+    updateNavRobotMapMarker(false)
   }
 }, { deep: true })
 
-watch(
-  [
-    () => robotStore.gpsMessage,
-    () => robotStore.gpsMessage?.heading,
-    () => robotStore.pose,
-    () => robotStore.pose?.theta,
-    () => robotStore.effectiveTheta
-  ],
-  () => {
-    if (currentTab.value === 'track_edit' && navViewType.value === 'map') {
-      updateNavRobotMapMarker(false)
-    }
-  },
-  { deep: true }
-)
+watch(() => robotStore.gpsMessage, () => {
+  if (navViewType.value === 'map') {
+    updateNavRobotMapMarker(false)
+  }
+}, { deep: true })
 
 // 监听实时 2D 点云数据变化，重新绘制导航页的栅格图
 watch(
   () => robotStore.currentScan,
   () => {
-    if (currentTab.value === 'track_edit' && navViewType.value === 'grid' && showRealtimeScan.value) {
+    if (navViewType.value === 'grid' && showRealtimeScan.value) {
       drawNavGridMapCanvas()
     }
   }
 )
 
 watch(showRealtimeScan, () => {
-  if (currentTab.value === 'track_edit' && navViewType.value === 'grid') {
+  if (navViewType.value === 'grid') {
     drawNavGridMapCanvas()
   }
 })
 
 watch(() => robotStore.cmdStatus?.track, (val) => {
-  if (currentTab.value !== 'track_edit') return
   // 预览模式下不响应任务状态变化，保持用户预览的轨迹
   if (isNavPreviewMode.value) return
   if (val === 1) {
@@ -7691,25 +7442,12 @@ watch(() => robotStore.cmdStatus?.track, (val) => {
     lastNavTrackOverlayKey.value = ''
     activeNavOverlayTrackName.value = ''
     clearNavRobotTrajectoryOnMap()
-  }
-})
-
-// 当 INS 状态或 INS 原点更新，且处于循迹中时，重新应用卫星图轨迹与任务点坐标转换
-watch(
-  [() => robotStore.cmdStatus?.ins, () => robotStore.insOriginCoordinates],
-  () => {
-    if (currentTab.value !== 'track_edit') return
-    if (isNavPreviewMode.value) return
-    if (robotStore.cmdStatus?.track === 1) {
-      const trackNameFromStatus = normalizeTrackName(robotStore.cmdStatus?.track_info?.track_name || '')
-      const trackName = trackNameFromStatus || activeNavOverlayTrackName.value
-      if (trackName) {
-        lastNavTrackOverlayKey.value = ''
-        overlayNavTrackTrajectory(trackName)
-      }
+    if (baseNavPointCloudData.value.length > 0) {
+      navPointCloudData.value = [...baseNavPointCloudData.value]
+      scheduleNavPointCloudRender()
     }
   }
-)
+})
 
 watch(() => robotStore.cmdStatus?.track_info, (info) => {
   if (!info) return
@@ -7786,13 +7524,6 @@ onMounted(async () => {
   window.addEventListener('robot-context-refreshed', handleRobotContextRefreshed)
   document.addEventListener('click', handleGlobalClick)
   document.addEventListener('click', closeNavLayerMenuOnOutside)
-  // 启动传感器状态定时检查与初始化同步
-  syncNavSensorStatuses()
-  if (!navSensorStatusTimer) {
-    navSensorStatusTimer = setInterval(() => {
-      syncNavSensorStatuses()
-    }, 1000)
-  }
   await fetchNavPointTaskList()
 })
 
@@ -7870,10 +7601,6 @@ onUnmounted(() => {
   document.removeEventListener('click', handleGlobalClick)
   document.removeEventListener('click', closeNavLayerMenuOnOutside)
   clearNavPointCloudErrorTimer()
-  if (navSensorStatusTimer) {
-    clearInterval(navSensorStatusTimer)
-    navSensorStatusTimer = null
-  }
 })
 
 // 录包建图相关状态
@@ -8088,76 +7815,21 @@ const drawSlamOnlineGridMap = (map: any) => {
     hasRobot = true
   }
 
-  // 辅助解析格子的 [cx, cy] 二维坐标 (兼容一维索引、二维点对、对象等各种后端推送格式)
-  const getCellCoord = (item: any, width: number): [number, number] | null => {
-    if (typeof item === 'number') {
-      if (width > 0) {
-        const cx = item % width
-        const cy = Math.floor(item / width)
-        return [cx, cy]
-      }
-    } else if (Array.isArray(item)) {
-      if (item.length >= 2 && typeof item[0] === 'number' && typeof item[1] === 'number') {
-        return [item[0], item[1]]
-      }
-    } else if (item && typeof item === 'object') {
-      const cx = typeof item.x === 'number' ? item.x : (typeof item.cx === 'number' ? item.cx : null)
-      const cy = typeof item.y === 'number' ? item.y : (typeof item.cy === 'number' ? item.cy : null)
-      if (cx !== null && cy !== null) return [cx, cy]
-    }
-    return null
-  }
-
-  // 解析并收集所有有效的自由格与占用格坐标
-  const freeCellList: [number, number][] = []
-  const occCellList: [number, number][] = []
-
-  if (Array.isArray(map.free_cells)) {
-    map.free_cells.forEach((item: any) => {
-      const coord = getCellCoord(item, mapW)
-      if (coord) freeCellList.push(coord)
-    })
-  }
-
-  if (Array.isArray(map.occupied_cells)) {
-    map.occupied_cells.forEach((item: any) => {
-      const coord = getCellCoord(item, mapW)
-      if (coord) occCellList.push(coord)
-    })
-  }
-
-  // 兼容直接发全量 data 数组的情况 (OccupancyGrid: 0=free, 100/1=occupied)
-  if (Array.isArray(map.data) && freeCellList.length === 0 && occCellList.length === 0) {
-    map.data.forEach((val: number, idx: number) => {
-      if (val === 0) {
-        const coord = getCellCoord(idx, mapW)
-        if (coord) freeCellList.push(coord)
-      } else if (val > 0) {
-        const coord = getCellCoord(idx, mapW)
-        if (coord) occCellList.push(coord)
-      }
-    })
-  }
-
   let cellX = mapW / 2
   let cellY = mapH / 2
 
   if (map.origin && hasRobot) {
     cellX = (rx - map.origin.x) / map.resolution
     cellY = (ry - map.origin.y) / map.resolution
-  } else if (occCellList.length > 0 || freeCellList.length > 0) {
-    // 即使暂无机器人位姿，也根据有效格子分布计算几何中心，确保画面居中
-    const all = [...occCellList, ...freeCellList]
-    const sumX = all.reduce((acc, c) => acc + c[0], 0)
-    const sumY = all.reduce((acc, c) => acc + c[1], 0)
-    cellX = sumX / all.length
-    cellY = sumY / all.length
   }
 
-  // 3. 以视图中心计算最大半径确定比例尺
+  // 3. 以机器人为视图中心，计算最大半径来确定比例尺
   let maxRadius = 20
-  const allCells = [...occCellList, ...freeCellList]
-  allCells.forEach(([cx, cy]) => {
+  const allCells = [
+    ...(Array.isArray(map.occupied_cells) ? map.occupied_cells : []),
+    ...(Array.isArray(map.free_cells) ? map.free_cells : [])
+  ]
+  allCells.forEach(([cx, cy]: [number, number]) => {
     const r = Math.max(Math.abs(cx - cellX), Math.abs(cy - cellY))
     if (r > maxRadius) maxRadius = r
   })
@@ -8166,6 +7838,7 @@ const drawSlamOnlineGridMap = (map: any) => {
   const halfView = Math.min(containerWidth, containerHeight) / 2
   const baseScale = Math.max(4.0, halfView / maxRadius)
 
+  // 视图中心 = 机器人位置，画布中点对应机器人
   const viewCX = cellX
   const viewCY = cellY
 
@@ -8182,18 +7855,18 @@ const drawSlamOnlineGridMap = (map: any) => {
   })
 
   // 4. 绘制空闲格（已探测、无障碍）—— 亮灰色
-  if (freeCellList.length > 0) {
+  if (Array.isArray(map.free_cells) && map.free_cells.length > 0) {
     ctx.fillStyle = COLOR_FREE
-    freeCellList.forEach(([cx, cy]) => {
+    map.free_cells.forEach(([cx, cy]: [number, number]) => {
       const { x, y } = toCanvas(cx, cy)
       ctx.fillRect(x - 0.2, y - 0.2, baseScale + 0.4, baseScale + 0.4)
     })
   }
 
   // 5. 绘制占用格（有障碍）—— 深色
-  if (occCellList.length > 0) {
+  if (Array.isArray(map.occupied_cells) && map.occupied_cells.length > 0) {
     ctx.fillStyle = COLOR_OCCUPIED
-    occCellList.forEach(([cx, cy]) => {
+    map.occupied_cells.forEach(([cx, cy]: [number, number]) => {
       const { x, y } = toCanvas(cx, cy)
       ctx.fillRect(x - 0.2, y - 0.2, baseScale + 0.4, baseScale + 0.4)
     })
@@ -9884,10 +9557,109 @@ const loadReloGridMap = async (mapName: string) => {
     }
 
     const buffer = await pgmBlob.arrayBuffer()
-    const parsed = parsePGM(buffer, true)
-    canvas.width = parsed.width
-    canvas.height = parsed.height
-    reloOffscreenCanvas = parsed.offscreenCanvas
+    const bytes = new Uint8Array(buffer)
+
+    // PGM 头部解析
+    let ptr = 0
+    let tokenCount = 0
+    let inComment = false
+    let headerTokens: string[] = []
+
+    while (ptr < bytes.length && tokenCount < 4) {
+      const char = String.fromCharCode(bytes[ptr])
+      if (inComment) {
+        if (char === '\n') inComment = false
+        ptr++
+        continue
+      }
+      if (char === '#') {
+        inComment = true
+        ptr++
+        continue
+      }
+      if (/\s/.test(char)) {
+        ptr++
+        continue
+      }
+      let tokenStart = ptr
+      while (ptr < bytes.length && !/\s/.test(String.fromCharCode(bytes[ptr]))) {
+        ptr++
+      }
+      let token = String.fromCharCode(...bytes.subarray(tokenStart, ptr))
+      headerTokens.push(token)
+      tokenCount++
+    }
+
+    if (ptr < bytes.length && /\s/.test(String.fromCharCode(bytes[ptr]))) {
+      ptr++
+    }
+    let dataStart = ptr
+
+    const magic = headerTokens[0]
+    const width = parseInt(headerTokens[1])
+    const height = parseInt(headerTokens[2])
+    const maxVal = parseInt(headerTokens[3]) || 255
+
+    canvas.width = width
+    canvas.height = height
+
+    // 创建离屏 canvas 用于缓存静态地图
+    reloOffscreenCanvas = document.createElement('canvas')
+    reloOffscreenCanvas.width = width
+    reloOffscreenCanvas.height = height
+    const offscreenCtx = reloOffscreenCanvas.getContext('2d')
+    if (!offscreenCtx) return
+
+    const imageData = offscreenCtx.createImageData(width, height)
+
+    if (magic === 'P5') {
+      let p = dataStart
+      for (let idx = 0; idx < width * height; idx++) {
+        if (p >= bytes.length) break
+        const v = bytes[p++]
+        const off = idx * 4
+        imageData.data[off] = v
+        imageData.data[off + 1] = v
+        imageData.data[off + 2] = v
+        imageData.data[off + 3] = 255
+      }
+    } else if (magic === 'P2') {
+      const textDecoder = new TextDecoder()
+      const asciiData = textDecoder.decode(bytes.subarray(dataStart))
+      const tokens = asciiData.trim().split(/\s+/)
+      for (let idx = 0; idx < width * height; idx++) {
+        if (idx >= tokens.length) break
+        const v = parseInt(tokens[idx], 10)
+        const c = Math.floor((v / maxVal) * 255)
+        const off = idx * 4
+        imageData.data[off] = c
+        imageData.data[off + 1] = c
+        imageData.data[off + 2] = c
+        imageData.data[off + 3] = 255
+      }
+    } else {
+      throw new Error('不支持的PGM格式: ' + magic)
+    }
+
+    // 黑白优化映射
+    for (let k = 0; k < imageData.data.length; k += 4) {
+      const g = imageData.data[k]
+      if (g === 205) {
+        imageData.data[k] = 205
+        imageData.data[k + 1] = 205
+        imageData.data[k + 2] = 205
+      } else if (g < 128) {
+        imageData.data[k] = 0
+        imageData.data[k + 1] = 0
+        imageData.data[k + 2] = 0
+      } else {
+        imageData.data[k] = 255
+        imageData.data[k + 1] = 255
+        imageData.data[k + 2] = 255
+      }
+    }
+
+    offscreenCtx.putImageData(imageData, 0, 0)
 
     reloScale = 1
     reloOffsetX = 0
@@ -10032,10 +9804,6 @@ const reloResetZoom = () => {
 
 // 打开 / 关闭重定位弹窗
 const openReloModal = () => {
-  if (!navigationEnabled.value) {
-    showErrorMessage('请先开启导航')
-    return
-  }
   if (!selectedNavMap.value) {
     showErrorMessage('当前没有选择的导航地图，无法开启重定位')
     return
@@ -10128,16 +9896,123 @@ const loadGridMap = async (mapName: string) => {
     }
     
     const buffer = await blob.arrayBuffer()
-    const parsed = parsePGM(buffer, true)
-    canvas.width = parsed.width
-    canvas.height = parsed.height
+    const bytes = new Uint8Array(buffer)
+    
+    // 解析PGM头部
+    // 重新定位数据开始位置，更健壮的方式
+    let ptr = 0
+    let tokenCount = 0
+    let inComment = false
+    let headerTokens: string[] = []
+    
+    // 读取头部 tokens (magic, width, height, maxVal)
+    while (ptr < bytes.length && tokenCount < 4) {
+        const char = String.fromCharCode(bytes[ptr])
+        if (inComment) {
+            if (char === '\n') inComment = false
+            ptr++
+            continue
+        }
+        if (char === '#') {
+            inComment = true
+            ptr++
+            continue
+        }
+        if (/\s/.test(char)) {
+            ptr++
+            continue
+        }
+        // 找到token
+        let tokenStart = ptr
+        while (ptr < bytes.length && !/\s/.test(String.fromCharCode(bytes[ptr]))) {
+            ptr++
+        }
+        let token = String.fromCharCode(...bytes.subarray(tokenStart, ptr))
+        headerTokens.push(token)
+        tokenCount++
+    }
+    
+    // 跳过最后一个token后的空白字符
+    if (ptr < bytes.length && /\s/.test(String.fromCharCode(bytes[ptr]))) {
+        ptr++
+    }
+    let dataStart = ptr
+    
+    const magic = headerTokens[0]
+    const width = parseInt(headerTokens[1])
+    const height = parseInt(headerTokens[2])
+    const maxVal = parseInt(headerTokens[3]) || 255
+    
+    canvas.width = width
+    canvas.height = height
     await loadGridMapMeta(mapName)
     
     const ctx = canvas.getContext('2d')
     if (!ctx) return
     
-    ctx.putImageData(parsed.imageData, 0, 0)
-    missionGridImageData = parsed.imageData
+    const imageData = ctx.createImageData(width, height)
+    
+    // 解析图像数据
+    if (magic === 'P5') {
+      // 二进制格式
+      let p = dataStart
+      for (let idx = 0; idx < width * height; idx++) {
+        if (p >= bytes.length) break
+        const v = bytes[p++]
+        // 简单的灰度映射
+        const c = v
+        const off = idx * 4
+        imageData.data[off] = c
+        imageData.data[off + 1] = c
+        imageData.data[off + 2] = c
+        imageData.data[off + 3] = 255
+      }
+    } else if (magic === 'P2') {
+      // ASCII格式
+      // 将剩余的字节转换为字符串
+      const textDecoder = new TextDecoder()
+      const asciiData = textDecoder.decode(bytes.subarray(dataStart))
+      // 使用正则分割空白字符
+      const tokens = asciiData.trim().split(/\s+/)
+      
+      for (let idx = 0; idx < width * height; idx++) {
+        if (idx >= tokens.length) break
+        const v = parseInt(tokens[idx], 10)
+        // 归一化到 0-255
+        const c = Math.floor((v / maxVal) * 255)
+        const off = idx * 4
+        imageData.data[off] = c
+        imageData.data[off + 1] = c
+        imageData.data[off + 2] = c
+        imageData.data[off + 3] = 255
+      }
+    } else {
+      throw new Error('不支持的PGM格式: ' + magic)
+    }
+    
+    // 黑白映射优化显示
+    for (let k = 0; k < imageData.data.length; k += 4) {
+      const g = imageData.data[k]
+      // 205是未知区域，显示为灰色
+      // 0是障碍，显示为黑色
+      // 254/255是空闲，显示为白色
+      if (g === 205) {
+        imageData.data[k] = 205
+        imageData.data[k + 1] = 205
+        imageData.data[k + 2] = 205
+      } else if (g < 128) {
+        imageData.data[k] = 0
+        imageData.data[k + 1] = 0
+        imageData.data[k + 2] = 0
+      } else {
+        imageData.data[k] = 255
+        imageData.data[k + 1] = 255
+        imageData.data[k + 2] = 255
+      }
+    }
+    
+    ctx.putImageData(imageData, 0, 0)
+    missionGridImageData = imageData
     gridImageData = null // 清除编辑缓存
     editHistory.value = [] // 清除历史记录
     
@@ -10499,6 +10374,33 @@ const undoEdit = () => {
   }
 }
 
+// 将ImageData转换为PGM格式
+const convertImageDataToPGM = (imageData: ImageData) => {
+  const width = imageData.width
+  const height = imageData.height
+  
+  // 构建PGM文件头 (P5格式 = 二进制)
+  const header = `P5\n${width} ${height}\n255\n`
+  const headerBytes = new TextEncoder().encode(header)
+  
+  // 创建像素数据数组（灰度值）
+  const pixels = new Uint8Array(width * height)
+  
+  // 从ImageData提取灰度值
+  for (let i = 0; i < width * height; i++) {
+    const idx = i * 4
+    // 使用R通道的值（因为是黑白图，RGB值相同）
+    pixels[i] = imageData.data[idx]
+  }
+  
+  // 合并头部和像素数据
+  const pgmData = new Uint8Array(headerBytes.length + pixels.length)
+  pgmData.set(headerBytes, 0)
+  pgmData.set(pixels, headerBytes.length)
+  
+  return pgmData
+}
+
 // 清除编辑
 const clearGridEdit = () => {
   const canvas = gridMapCanvas.value
@@ -10609,7 +10511,134 @@ const handleSaveGridMap = async () => {
   })
 }
 
-
+// 加载并渲染PGM文件
+const loadAndRenderGridMap = async () => {
+  try {
+    gridMapLoading.value = true
+    gridMapError.value = ''
+    
+    await nextTick()
+    
+    const canvas = gridMapCanvas.value
+    if (!canvas) {
+      console.warn('Canvas element not found')
+      gridMapLoading.value = false
+      return
+    }
+    
+    // 加载PGM文件
+    const url = new URL('../../public/gridMap.pgm', import.meta.url).href
+    const response = await fetch(url)
+    if (!response.ok) {
+      throw new Error('无法加载地图文件')
+    }
+    
+    const buffer = await response.arrayBuffer()
+    const bytes = new Uint8Array(buffer)
+    
+    // 解析PGM头部
+    let header = ''
+    let i = 0
+    let newlines = 0
+    while (i < bytes.length && newlines < 3) {
+      const ch = String.fromCharCode(bytes[i++])
+      header += ch
+      if (ch === '\n') newlines++
+    }
+    
+    const headerClean = header.split('\n').filter(l => l.trim() && !l.startsWith('#')).join('\n')
+    const parts = headerClean.split(/\s+/).filter(Boolean)
+    const magic = parts[0]
+    const width = parseInt(parts[1])
+    const height = parseInt(parts[2])
+    const maxVal = parseInt(parts[3]) || 255
+    const pixelStart = i
+    
+    canvas.width = width
+    canvas.height = height
+    
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    
+    const imageData = ctx.createImageData(width, height)
+    
+    // 解析图像数据
+    if (magic === 'P5') {
+      // 二进制格式
+      const bytesPerSample = maxVal > 255 ? 2 : 1
+      let p = pixelStart
+      for (let idx = 0; idx < width * height; idx++) {
+        let v = 0
+        if (bytesPerSample === 1) {
+          v = bytes[p++]
+        } else {
+          v = (bytes[p] << 8) | bytes[p + 1]
+          p += 2
+        }
+        const c = Math.max(0, Math.min(255, Math.round((v / maxVal) * 255)))
+        const off = idx * 4
+        imageData.data[off] = c
+        imageData.data[off + 1] = c
+        imageData.data[off + 2] = c
+        imageData.data[off + 3] = 255
+      }
+    } else {
+      // ASCII格式
+      const text = new TextDecoder().decode(bytes)
+      const tokens = text.replace(/#.*\n/g, '').trim().split(/\s+/)
+      const pixelTokens = tokens.slice(4)
+      for (let idx = 0; idx < width * height; idx++) {
+        const v = parseInt(pixelTokens[idx] || `${maxVal}`)
+        const c = Math.max(0, Math.min(255, Math.round((v / maxVal) * 255)))
+        const off = idx * 4
+        imageData.data[off] = c
+        imageData.data[off + 1] = c
+        imageData.data[off + 2] = c
+        imageData.data[off + 3] = 255
+      }
+    }
+    
+    // 黑白映射
+    for (let k = 0; k < imageData.data.length; k += 4) {
+      const g = imageData.data[k]
+      if (g < 128) {
+        imageData.data[k] = 0
+        imageData.data[k + 1] = 0
+        imageData.data[k + 2] = 0
+      } else {
+        imageData.data[k] = 255
+        imageData.data[k + 1] = 255
+        imageData.data[k + 2] = 255
+      }
+    }
+    
+    ctx.putImageData(imageData, 0, 0)
+    
+    // 保存原始图像数据
+    missionGridImageData = ctx.createImageData(width, height)
+    missionGridImageData.data.set(imageData.data)
+    
+    // 重置编辑数据
+    gridImageData = null
+    
+    // 重置缩放和偏移
+    currentScale = 1
+    currentOffsetX = 0
+    currentOffsetY = 0
+    
+    // 应用居中变换
+    applyTransform()
+    
+    // 添加鼠标事件监听
+    setupCanvasEvents()
+    
+    gridMapLoading.value = false
+  } catch (error) {
+    console.error('加载地图失败:', error)
+    gridMapError.value = '加载地图失败，请检查文件是否存在'
+    gridMapLoading.value = false
+  }
+}
 
 // 设置Canvas事件
 const setupCanvasEvents = () => {
@@ -11536,15 +11565,13 @@ const handleDelete = (item: any) => {
 }
 
 .map-btn-disabled-visual,
-.map-btn-disabled-visual:disabled,
-.map-btn:disabled {
-  background: rgba(70, 89, 104, 0.36) !important;
-  color: rgba(174, 194, 210, 0.62) !important;
-  border-color: rgba(120, 141, 157, 0.28) !important;
-  box-shadow: none !important;
-  cursor: not-allowed !important;
-  opacity: 1 !important;
-  pointer-events: none !important;
+.map-btn-disabled-visual:disabled {
+  background: rgba(70, 89, 104, 0.36);
+  color: rgba(174, 194, 210, 0.62);
+  border-color: rgba(120, 141, 157, 0.28);
+  box-shadow: none;
+  cursor: not-allowed;
+  opacity: 1;
 }
 
 .map-btn-secondary {
@@ -14178,32 +14205,20 @@ select.recording-input option {
   justify-content: center;
   align-items: center;
   position: relative;
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   pointer-events: none;
-}
-:deep(.robot-nav-arrow) {
-  width: 40px;
-  height: 40px;
-  transition: transform 0.15s ease-out;
 }
 :deep(.robot-location-label) {
   position: absolute;
-  top: 42px;
+  top: 38px;
   left: 50%;
   transform: translateX(-50%);
-  color: #ffffff;
-  background: rgba(5, 15, 35, 0.48);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  border: 1.5px solid rgba(255, 150, 255, 0.75);
-  border-radius: 8px;
-  padding: 2px 8px;
-  font-size: 12px;
+  color: #00a0e9;
+  font-size: 13px;
   font-weight: bold;
   white-space: nowrap;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-  letter-spacing: 0.5px;
+  text-shadow: 0 0 3px #ffffff, 0 0 3px #ffffff;
 }
 
 /* 机器人地图原点样式 */
@@ -14226,41 +14241,36 @@ select.recording-input option {
   text-shadow: 0 0 3px #ffffff, 0 0 3px #ffffff;
 }
 
-/* 机器人地图任务点样式（匹配点云图黄圈+金字黑底气泡风格） */
+/* 机器人地图任务点样式 */
 :deep(.robot-map-taskpoint) {
   display: flex;
   flex-direction: column;
   align-items: center;
   position: relative;
-  cursor: pointer;
 }
 :deep(.robot-map-taskpoint) .taskpoint-dot {
-  width: 14px;
-  height: 14px;
-  background: #ffd21f;
-  border: 2.5px solid #ffffff;
+  width: 18px;
+  height: 18px;
+  background: #ff9500;
+  border: 2px solid #ffffff;
   border-radius: 50%;
-  box-shadow: 0 0 6px rgba(255, 210, 31, 0.6), 0 2px 6px rgba(0, 0, 0, 0.5);
-  flex-shrink: 0;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: bold;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.4);
 }
 :deep(.robot-map-taskpoint) .taskpoint-label {
   position: absolute;
-  bottom: 18px;
-  left: 50%;
-  transform: translateX(-50%);
-  color: #FFD800;
-  background: rgba(5, 15, 35, 0.48);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  border: 1.5px solid rgba(255, 216, 0, 0.85);
-  border-radius: 6px;
-  padding: 2px 8px;
-  font-size: 12px;
+  top: 20px;
+  color: #ff9500;
+  font-size: 13px;
   font-weight: bold;
   white-space: nowrap;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  text-shadow: 0 0 3px #ffffff, 0 0 3px #ffffff;
   pointer-events: none;
-  letter-spacing: 0.5px;
 }
 
 /* 地图图层切换器 */
@@ -14410,11 +14420,9 @@ select.recording-input option {
   border-color: rgba(59, 130, 246, 0.85);
   box-shadow: 0 2px 6px rgba(59, 130, 246, 0.25);
 }
-.msf-btn-spinner {
-  animation: msf-spin 0.8s linear infinite;
+.grid-map-realtime-btn svg {
+  width: 100%;
+  height: 100%;
 }
-@keyframes msf-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
+
 </style>
