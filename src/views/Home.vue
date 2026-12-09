@@ -25,6 +25,12 @@
             >
               您的浏览器不支持视频播放
             </video>
+            <!-- 全屏模式左侧无人车遥操作工作台 -->
+            <TeleopConsole
+              v-if="currentFullscreenPanel === 'visible' && selectedVehicleType === 'four_wheel'"
+              :keyboard-enabled="currentFullscreenPanel === 'visible'"
+              @command="handleTeleopCommand"
+            />
             <!-- 重连 overlay：保留最后一帧，叠加半透明提示 -->
             <div v-if="webrtcReconnecting" class="video-reconnect-overlay">
               <div class="video-reconnect-spinner"></div>
@@ -1503,6 +1509,8 @@ import SuccessMessage from '../components/SuccessMessage.vue'
 import ErrorMessage from '../components/ErrorMessage.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import ThreePointCloudPreview from '../components/ThreePointCloudPreview.vue'
+import TeleopConsole from '../components/TeleopConsole.vue'
+import type { TeleopCommandPayload } from '../components/TeleopConsole.vue'
 import type { NormalizationParams, PointCloudPoint } from '../composables/usePointCloudRenderer'
 import { load3MF } from '../utils/threemfParser'
 import type { MeshData } from '../utils/threemfParser'
@@ -2129,10 +2137,14 @@ const closeRtkPopupOnOutside = (e: MouseEvent) => {
 onMounted(() => {
   document.addEventListener('click', closeRtkPopupOnOutside)
   document.addEventListener('click', closeLayerMenuOnOutside)
+  document.addEventListener('fullscreenchange', syncVideoFullscreenState)
+  document.addEventListener('webkitfullscreenchange', syncVideoFullscreenState)
 })
 onUnmounted(() => {
   document.removeEventListener('click', closeRtkPopupOnOutside)
   document.removeEventListener('click', closeLayerMenuOnOutside)
+  document.removeEventListener('fullscreenchange', syncVideoFullscreenState)
+  document.removeEventListener('webkitfullscreenchange', syncVideoFullscreenState)
 })
 
 // 归一化/转换 GPS 坐标单位
@@ -6752,6 +6764,42 @@ const handleSwitchPanelCamera = async (panel: 'visible' | 'infrared', targetCame
     showError(`相机切换失败: ${parseErrorMessage(error)}`)
   } finally {
     isCameraSwitching.value[panel] = false
+  }
+}
+
+// 当前全屏的视频面板（visible / infrared / null）
+const currentFullscreenPanel = ref<'visible' | 'infrared' | null>(null)
+
+const syncVideoFullscreenState = () => {
+  const fsEl = document.fullscreenElement || (document as any).webkitFullscreenElement || null
+  if (fsEl && fsEl === visibleVideoWrapper.value) {
+    currentFullscreenPanel.value = 'visible'
+  } else if (fsEl && fsEl === infraredVideoWrapper.value) {
+    currentFullscreenPanel.value = 'infrared'
+  } else {
+    currentFullscreenPanel.value = null
+  }
+}
+
+// 无人车遥操作指令回调：调用 POST /v1/navigation/{robot_id}/chassis_control
+let isChassisControlPending = false
+const handleTeleopCommand = async (payload: TeleopCommandPayload) => {
+  const robotId = deviceStore.selectedRobotId || ''
+  if (!robotId) return
+  const v = payload.msg.v
+  const w = payload.msg.w
+  const isStopCmd = v === 0 && w === 0
+
+  // 非停车指令若上一个请求尚未返回则跳过，防止网络抖动时积压；停车指令始终立即发送
+  if (!isStopCmd && isChassisControlPending) return
+
+  isChassisControlPending = true
+  try {
+    await navigationApi.chassisControl(robotId, { v, w })
+  } catch (error) {
+    console.error('无人车底盘遥操作指令发送失败:', error)
+  } finally {
+    isChassisControlPending = false
   }
 }
 

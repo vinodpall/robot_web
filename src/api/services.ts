@@ -1104,6 +1104,9 @@ export const navigationApi = {
   softwareStop: (robotId: string, data: { control: number }) => {
     return apiClient.post(`/speed/${robotId}/software_stop`, data)
   },
+  chassisControl: (robotId: string, data: { v: number; w: number }) => {
+    return apiClient.post(`/navigation/${robotId}/chassis_control`, data)
+  },
   startMultiTaskGroup: (robotId: string, data: {
     multitask_name: string;
     multitask_id: string;
