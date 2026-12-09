@@ -190,6 +190,65 @@
               </button>
             </div>
 
+            <!-- 视频右上角画框缓冲延迟设置按钮（开启算法画框时显示，样式对齐点云图设置按钮） -->
+            <div v-if="showVisibleVisionBoxes" class="video-buffer-settings" @click.stop>
+              <button
+                class="video-buffer-settings-btn"
+                :class="{ active: showVisibleBufferSettings }"
+                :title="`画框视频缓冲设置（当前 ${visibleVideoBufferMs}ms）`"
+                @click.stop="toggleVisibleBufferSettings"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="3"/>
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                </svg>
+              </button>
+              <transition name="layer-menu-fade">
+                <div v-show="showVisibleBufferSettings" class="video-buffer-dropdown" @click.stop>
+                  <div class="video-buffer-dropdown-header">
+                    <span class="video-buffer-dropdown-title">视频缓冲延迟</span>
+                    <span class="video-buffer-value">{{ visibleVideoBufferMs }} ms</span>
+                  </div>
+                  <div class="video-buffer-slider-row">
+                    <input
+                      type="range"
+                      class="video-buffer-slider"
+                      min="0"
+                      max="2000"
+                      step="50"
+                      :value="visibleVideoBufferMs"
+                      @input="onVisibleBufferInput"
+                    />
+                  </div>
+                  <div class="video-buffer-presets">
+                    <button
+                      v-for="preset in VIDEO_BUFFER_PRESETS"
+                      :key="preset"
+                      type="button"
+                      class="video-buffer-preset-btn"
+                      :class="{ active: visibleVideoBufferMs === preset }"
+                      @click.stop="setVisibleVideoBufferMs(preset)"
+                    >
+                      {{ preset }}
+                    </button>
+                  </div>
+                  <div class="video-buffer-custom-row">
+                    <span class="video-buffer-custom-label">自定义</span>
+                    <input
+                      type="number"
+                      class="video-buffer-number-input"
+                      min="0"
+                      max="2000"
+                      step="50"
+                      :value="visibleVideoBufferMs"
+                      @change="onVisibleBufferInput"
+                    />
+                    <span class="video-buffer-custom-unit">ms</span>
+                  </div>
+                </div>
+              </transition>
+            </div>
+
             <div class="video-action-group">
               <button
                 class="video-action-btn stream-mode-btn vision-toggle-btn"
@@ -355,6 +414,66 @@
             <div v-else-if="!hasInfraredVideoFrame" class="video-empty-state">
               暂无视频流
             </div>
+
+            <!-- 红外视频右上角画框缓冲延迟设置按钮（开启算法画框时显示，样式对齐点云图设置按钮） -->
+            <div v-if="showInfraredVisionBoxes" class="video-buffer-settings" @click.stop>
+              <button
+                class="video-buffer-settings-btn"
+                :class="{ active: showInfraredBufferSettings }"
+                :title="`画框视频缓冲设置（当前 ${infraredVideoBufferMs}ms）`"
+                @click.stop="toggleInfraredBufferSettings"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="3"/>
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                </svg>
+              </button>
+              <transition name="layer-menu-fade">
+                <div v-show="showInfraredBufferSettings" class="video-buffer-dropdown" @click.stop>
+                  <div class="video-buffer-dropdown-header">
+                    <span class="video-buffer-dropdown-title">视频缓冲延迟</span>
+                    <span class="video-buffer-value">{{ infraredVideoBufferMs }} ms</span>
+                  </div>
+                  <div class="video-buffer-slider-row">
+                    <input
+                      type="range"
+                      class="video-buffer-slider"
+                      min="0"
+                      max="2000"
+                      step="50"
+                      :value="infraredVideoBufferMs"
+                      @input="onInfraredBufferInput"
+                    />
+                  </div>
+                  <div class="video-buffer-presets">
+                    <button
+                      v-for="preset in VIDEO_BUFFER_PRESETS"
+                      :key="preset"
+                      type="button"
+                      class="video-buffer-preset-btn"
+                      :class="{ active: infraredVideoBufferMs === preset }"
+                      @click.stop="setInfraredVideoBufferMs(preset)"
+                    >
+                      {{ preset }}
+                    </button>
+                  </div>
+                  <div class="video-buffer-custom-row">
+                    <span class="video-buffer-custom-label">自定义</span>
+                    <input
+                      type="number"
+                      class="video-buffer-number-input"
+                      min="0"
+                      max="2000"
+                      step="50"
+                      :value="infraredVideoBufferMs"
+                      @change="onInfraredBufferInput"
+                    />
+                    <span class="video-buffer-custom-unit">ms</span>
+                  </div>
+                </div>
+              </transition>
+            </div>
+
             <div class="video-action-group">
               <button
                 class="video-action-btn stream-mode-btn vision-toggle-btn"
@@ -4101,6 +4220,8 @@ const selectScreenMode = (mode: string) => {
 const closeMenus = () => {
   showScreenMenu.value = false
   gimbalMenuVisible.value = false
+  showVisibleBufferSettings.value = false
+  showInfraredBufferSettings.value = false
 }
 
 // 全局点击事件处理函数
@@ -4117,6 +4238,11 @@ const handleGlobalClick = (event: Event) => {
   // 点击非清晰度菜单区域时关闭清晰度菜单
   if (!target.closest('.quality-btn') && !target.closest('.quality-menu')) {
     showQualityMenu.value = false
+  }
+  // 点击非视频缓冲设置区域时关闭对应菜单
+  if (!target.closest('.video-buffer-settings')) {
+    showVisibleBufferSettings.value = false
+    showInfraredBufferSettings.value = false
   }
 }
 
@@ -5844,6 +5970,114 @@ let infraredSessionId = 0
 const showVisibleVisionBoxes = ref(true)
 const showInfraredVisionBoxes = ref(true)
 
+// ===== WebRTC 视频缓冲延迟配置（用于对齐算法画框与视频画面） =====
+const VIDEO_BUFFER_PRESETS = [0, 300, 500, 800, 1000]
+const VIDEO_BUFFER_DEFAULT_MS = 500
+const VIDEO_BUFFER_MIN_MS = 0
+const VIDEO_BUFFER_MAX_MS = 2000
+const VISIBLE_BUFFER_STORAGE_KEY = 'home_visible_vision_buffer_ms'
+const INFRARED_BUFFER_STORAGE_KEY = 'home_infrared_vision_buffer_ms'
+
+const clampVideoBufferMs = (val: unknown): number => {
+  const num = Number(val)
+  if (!Number.isFinite(num)) return VIDEO_BUFFER_DEFAULT_MS
+  return Math.max(VIDEO_BUFFER_MIN_MS, Math.min(VIDEO_BUFFER_MAX_MS, Math.round(num)))
+}
+
+const loadStoredVideoBufferMs = (storageKey: string): number => {
+  try {
+    const raw = localStorage.getItem(storageKey)
+    if (raw === null || raw === '') return VIDEO_BUFFER_DEFAULT_MS
+    return clampVideoBufferMs(raw)
+  } catch {
+    return VIDEO_BUFFER_DEFAULT_MS
+  }
+}
+
+const visibleVideoBufferMs = ref<number>(loadStoredVideoBufferMs(VISIBLE_BUFFER_STORAGE_KEY))
+const infraredVideoBufferMs = ref<number>(loadStoredVideoBufferMs(INFRARED_BUFFER_STORAGE_KEY))
+const showVisibleBufferSettings = ref(false)
+const showInfraredBufferSettings = ref(false)
+
+const applyReceiverBufferDelay = (receiver: RTCRtpReceiver | null | undefined, delayMs: number) => {
+  if (!receiver) return
+  const clampedMs = clampVideoBufferMs(delayMs)
+  const r = receiver as any
+  if ('jitterBufferTarget' in r) {
+    try {
+      r.jitterBufferTarget = clampedMs > 0 ? clampedMs : null
+    } catch (err) {
+      console.warn('[WebRTC] 设置 jitterBufferTarget 失败:', err)
+    }
+  }
+  if ('playoutDelayHint' in r) {
+    try {
+      r.playoutDelayHint = clampedMs > 0 ? clampedMs / 1000 : 0
+    } catch (err) {
+      console.warn('[WebRTC] 设置 playoutDelayHint 失败:', err)
+    }
+  }
+}
+
+const applyPeerConnectionVideoBufferDelay = (peerConn: RTCPeerConnection | null, delayMs: number) => {
+  if (!peerConn || typeof peerConn.getReceivers !== 'function') return
+  peerConn.getReceivers().forEach((receiver) => {
+    if (receiver.track?.kind === 'video') {
+      applyReceiverBufferDelay(receiver, delayMs)
+    }
+  })
+}
+
+const setVisibleVideoBufferMs = (ms: number) => {
+  const clamped = clampVideoBufferMs(ms)
+  visibleVideoBufferMs.value = clamped
+  try {
+    localStorage.setItem(VISIBLE_BUFFER_STORAGE_KEY, String(clamped))
+  } catch {}
+}
+
+const setInfraredVideoBufferMs = (ms: number) => {
+  const clamped = clampVideoBufferMs(ms)
+  infraredVideoBufferMs.value = clamped
+  try {
+    localStorage.setItem(INFRARED_BUFFER_STORAGE_KEY, String(clamped))
+  } catch {}
+}
+
+const onVisibleBufferInput = (e: Event) => {
+  const target = e.target as HTMLInputElement
+  setVisibleVideoBufferMs(Number(target.value))
+}
+
+const onInfraredBufferInput = (e: Event) => {
+  const target = e.target as HTMLInputElement
+  setInfraredVideoBufferMs(Number(target.value))
+}
+
+const toggleVisibleBufferSettings = () => {
+  showInfraredBufferSettings.value = false
+  showVisibleBufferSettings.value = !showVisibleBufferSettings.value
+}
+
+const toggleInfraredBufferSettings = () => {
+  showVisibleBufferSettings.value = false
+  showInfraredBufferSettings.value = !showInfraredBufferSettings.value
+}
+
+watch([showVisibleVisionBoxes, visibleVideoBufferMs], ([enabled, delayMs]) => {
+  if (!enabled) {
+    showVisibleBufferSettings.value = false
+  }
+  applyPeerConnectionVideoBufferDelay(pc, enabled ? delayMs : 0)
+})
+
+watch([showInfraredVisionBoxes, infraredVideoBufferMs], ([enabled, delayMs]) => {
+  if (!enabled) {
+    showInfraredBufferSettings.value = false
+  }
+  applyPeerConnectionVideoBufferDelay(infraredPc, enabled ? delayMs : 0)
+})
+
 // ===== 全屏模式云台 (PTZ) 操控逻辑 =====
 const ptzSpeed = ref<number>(3) // 转速档位 1~7，默认 3
 const showPtzSpeedMenu = ref(false)
@@ -7456,6 +7690,9 @@ const startWebRTCPlayback = async () => {
     // 处理远程流
     currentPc.ontrack = (e) => {
       if (pc !== currentPc || sessionId !== webrtcSessionId) return
+      if (e.track?.kind === 'video') {
+        applyReceiverBufferDelay(e.receiver, showVisibleVisionBoxes.value ? visibleVideoBufferMs.value : 0)
+      }
       if (videoElement.value) {
         const videoEl = videoElement.value
         const tryPlayVisible = () => {
@@ -7826,6 +8063,9 @@ const startInfraredWebRTCPlayback = async (keepFrame = false) => {
 
     currentInfraredPc.ontrack = (e) => {
       if (infraredPc !== currentInfraredPc || sessionId !== infraredSessionId) return
+      if (e.track?.kind === 'video') {
+        applyReceiverBufferDelay(e.receiver, showInfraredVisionBoxes.value ? infraredVideoBufferMs.value : 0)
+      }
       if (!infraredVideoElement.value) {
         console.error('[红外视频播放] ❌ infraredVideoElement.value 为空')
         return
@@ -17934,6 +18174,170 @@ const handlePageShow = () => {
   text-align: center;
   transition: all 0.2s ease;
   font-weight: bold;
+}
+
+/* 视频右上角画框缓冲延迟设置按钮与下拉菜单（风格对齐点云图设置按钮） */
+.video-buffer-settings {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 15;
+}
+
+.video-buffer-settings-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 5px;
+  background: rgba(10, 30, 45, 0.75);
+  border: 1px solid #164159;
+  color: #9adfff;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  backdrop-filter: blur(4px);
+}
+
+.video-buffer-settings-btn svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 0.3s ease;
+}
+
+.video-buffer-settings-btn:hover,
+.video-buffer-settings-btn.active {
+  background: rgba(0, 225, 255, 0.2);
+  color: #00e1ff;
+  border-color: #00e1ff;
+  box-shadow: 0 0 10px rgba(0, 225, 255, 0.4);
+}
+
+.video-buffer-settings-btn.active svg {
+  transform: rotate(60deg);
+}
+
+.video-buffer-dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 204px;
+  background: rgba(10, 30, 45, 0.94);
+  border: 1px solid #164159;
+  border-radius: 6px;
+  padding: 8px 10px 9px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6), 0 0 10px rgba(0, 225, 255, 0.12);
+  backdrop-filter: blur(8px);
+  z-index: 16;
+  box-sizing: border-box;
+}
+
+.video-buffer-dropdown-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 6px;
+  margin-bottom: 7px;
+  border-bottom: 1px solid rgba(22, 65, 89, 0.6);
+}
+
+.video-buffer-dropdown-title {
+  font-size: 11px;
+  color: #8ab4f8;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+}
+
+.video-buffer-value {
+  font-size: 11px;
+  color: #00e1ff;
+  font-weight: 700;
+  font-family: 'Consolas', monospace;
+}
+
+.video-buffer-slider-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: 7px;
+}
+
+.video-buffer-slider {
+  width: 100%;
+  height: 4px;
+  cursor: pointer;
+  accent-color: #00e1ff;
+}
+
+.video-buffer-presets {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  margin-bottom: 7px;
+}
+
+.video-buffer-preset-btn {
+  height: 20px;
+  padding: 0;
+  border-radius: 3px;
+  border: 1px solid rgba(22, 65, 89, 0.9);
+  background: rgba(12, 42, 64, 0.65);
+  color: #b7e4fb;
+  font-size: 10px;
+  font-family: 'Consolas', monospace;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.video-buffer-preset-btn:hover {
+  border-color: #00e1ff;
+  color: #00e1ff;
+  background: rgba(0, 225, 255, 0.12);
+}
+
+.video-buffer-preset-btn.active {
+  border-color: #00e1ff;
+  background: rgba(0, 225, 255, 0.22);
+  color: #00e1ff;
+  font-weight: 700;
+}
+
+.video-buffer-custom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.video-buffer-custom-label {
+  font-size: 11px;
+  color: #9dc6df;
+  white-space: nowrap;
+}
+
+.video-buffer-number-input {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid #164159;
+  background: rgba(6, 20, 32, 0.85);
+  color: #e6f7ff;
+  font-size: 11px;
+  font-family: 'Consolas', monospace;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.video-buffer-number-input:focus {
+  border-color: #00e1ff;
+  box-shadow: 0 0 6px rgba(0, 225, 255, 0.25);
+}
+
+.video-buffer-custom-unit {
+  font-size: 11px;
+  color: #7ea7c4;
 }
 
 /* ============================================================

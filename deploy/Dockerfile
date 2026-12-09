@@ -1,5 +1,6 @@
-# 使用国内高速镜像源（DaoCloud）的 Node 基础镜像，防止国内拉取超时
-FROM docker.m.daocloud.io/library/node:20-alpine
+# 默认使用华为云 SWR 国内镜像源（amd64），ARM64 构建可通过 --build-arg NODE_IMAGE=... 传入对应架构镜像
+ARG NODE_IMAGE=swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/library/node:20-alpine
+FROM ${NODE_IMAGE}
 
 WORKDIR /app
 

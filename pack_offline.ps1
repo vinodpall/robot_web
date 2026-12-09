@@ -99,40 +99,92 @@ Write-Host "3) 仅打包 ARM64 架构 (树莓派 / RK3588 / Jetson / 鲲鹏)"
 $packChoice = Read-Host "请选择 [1-3] (回车默认: 1)"
 if ([string]::IsNullOrWhiteSpace($packChoice)) { $packChoice = "1" }
 
-function Build-X86 {
-    Write-Host "`n正在构建 x86_64 (amd64) 架构镜像..." -ForegroundColor Yellow
+# 默认使用国内可用的华为云 SWR 镜像源（分别对应 amd64 / arm64）
+$defaultX86NodeImage = "swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/library/node:20-alpine"
+$defaultArmNodeImage = "swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/library/node:20-alpine-linuxarm64"
+
+function Invoke-ArchBuild {
+    param(
+        [string]$ArchLabel,
+        [string]$Platform,
+        [string]$TarPath,
+        [string]$DefaultNodeImage,
+        [bool]$WarnNoBuildx = $false
+    )
+
+    Write-Host "`n正在构建 $ArchLabel 架构镜像..." -ForegroundColor Yellow
+
+    $nodeImage = if (-not [string]::IsNullOrWhiteSpace($env:NODE_IMAGE)) { $env:NODE_IMAGE } else { $DefaultNodeImage }
+    $buildArgList = @("--build-arg", "NODE_IMAGE=$nodeImage")
+    Write-Host "使用基础镜像: $nodeImage" -ForegroundColor Cyan
+
+    if (Test-Path $TarPath) {
+        Remove-Item -Path $TarPath -Force -ErrorAction SilentlyContinue
+    }
+
     if ($useBuildx) {
-        docker buildx build --platform linux/amd64 -t robot-web:latest --output type=docker,oci-mediatypes=false,dest=deploy/robot-web-x86_64.tar .
+        docker buildx build --platform $Platform @buildArgList -t robot-web:latest --output "type=docker,oci-mediatypes=false,dest=$TarPath" .
+        $buildExit = $LASTEXITCODE
     } else {
-        docker build -t robot-web:latest .
-        docker save -o deploy/robot-web-x86_64.tar robot-web:latest
+        if ($WarnNoBuildx) {
+            Write-Host "注意: 当前未检测到 docker buildx，将使用本机环境构建。请确保本机为 ARM 架构！" -ForegroundColor Yellow
+        }
+        docker build @buildArgList -t robot-web:latest .
+        $buildExit = $LASTEXITCODE
+        if ($buildExit -eq 0) {
+            docker save -o $TarPath robot-web:latest
+            $buildExit = $LASTEXITCODE
+        }
     }
-    if ($LASTEXITCODE -eq 0) {
-        Convert-ToLegacyDockerTar -TarPath "deploy/robot-web-x86_64.tar"
-        Write-Host "✔ x86_64 镜像导出成功 -> deploy/robot-web-x86_64.tar" -ForegroundColor Green
+
+    if ($buildExit -ne 0) {
+        if (Test-Path $TarPath) {
+            Remove-Item -Path $TarPath -Force -ErrorAction SilentlyContinue
+        }
+        Write-Host "✖ $ArchLabel 镜像构建失败（退出码: $buildExit），已清理残留的空包文件。" -ForegroundColor Red
+        return $false
     }
+
+    if (-not (Test-Path $TarPath) -or (Get-Item $TarPath).Length -le 0) {
+        if (Test-Path $TarPath) {
+            Remove-Item -Path $TarPath -Force -ErrorAction SilentlyContinue
+        }
+        Write-Host "✖ $ArchLabel 镜像导出异常：生成的离线包为空文件。" -ForegroundColor Red
+        return $false
+    }
+
+    Convert-ToLegacyDockerTar -TarPath $TarPath
+    $sizeMB = [math]::Round((Get-Item $TarPath).Length / 1MB, 1)
+    Write-Host "✔ $ArchLabel 镜像导出成功 -> $TarPath (${sizeMB} MB)" -ForegroundColor Green
+    return $true
+}
+
+function Build-X86 {
+    return (Invoke-ArchBuild -ArchLabel "x86_64 (amd64)" -Platform "linux/amd64" -TarPath "deploy/robot-web-x86_64.tar" -DefaultNodeImage $defaultX86NodeImage)
 }
 
 function Build-Arm {
-    Write-Host "`n正在构建 ARM64 (aarch64) 架构镜像..." -ForegroundColor Yellow
-    if ($useBuildx) {
-        docker buildx build --platform linux/arm64 -t robot-web:latest --output type=docker,oci-mediatypes=false,dest=deploy/robot-web-arm64.tar .
-    } else {
-        Write-Host "注意: 当前未检测到 docker buildx，将使用本机环境构建。请确保本机为 ARM 架构！" -ForegroundColor Yellow
-        docker build -t robot-web:latest .
-        docker save -o deploy/robot-web-arm64.tar robot-web:latest
-    }
-    if ($LASTEXITCODE -eq 0) {
-        Convert-ToLegacyDockerTar -TarPath "deploy/robot-web-arm64.tar"
-        Write-Host "✔ ARM64 镜像导出成功 -> deploy/robot-web-arm64.tar" -ForegroundColor Green
-    }
+    return (Invoke-ArchBuild -ArchLabel "ARM64 (aarch64)" -Platform "linux/arm64" -TarPath "deploy/robot-web-arm64.tar" -DefaultNodeImage $defaultArmNodeImage -WarnNoBuildx $true)
 }
 
+$allSucceeded = $true
 switch ($packChoice) {
-    "1" { Build-X86; Build-Arm }
-    "2" { Build-X86 }
-    "3" { Build-Arm }
+    "1" {
+        $okX86 = Build-X86
+        $okArm = Build-Arm
+        $allSucceeded = $okX86 -and $okArm
+    }
+    "2" { $allSucceeded = Build-X86 }
+    "3" { $allSucceeded = Build-Arm }
     default { Write-Host "无效选择，取消打包。" -ForegroundColor Red; exit 1 }
+}
+
+if (-not $allSucceeded) {
+    Write-Host "`n==============================================" -ForegroundColor Red
+    Write-Host "✖ 离线包构建失败！请检查上方 Docker 报错（如镜像源网络/代理配置）。" -ForegroundColor Red
+    Write-Host "提示: 若需指定自定义镜像源，可先执行 `$env:NODE_IMAGE='你的镜像源/node:20-alpine' 再运行脚本。" -ForegroundColor Yellow
+    Write-Host "==============================================" -ForegroundColor Red
+    exit 1
 }
 
 Write-Host "`n==============================================" -ForegroundColor Green
