@@ -4,8 +4,8 @@ FROM ${NODE_IMAGE}
 
 WORKDIR /app
 
-# 拷贝运行代理服务器所需的代码
-COPY server.js ./
+# 拷贝运行代理服务器所需的代码与模块配置（package.json 声明了 "type": "module"，兼容 Node 20.16 等版本）
+COPY package.json server.js ./
 
 # 拷贝本地已编译好的前端静态制品文件（dist 目录）
 COPY dist ./dist
