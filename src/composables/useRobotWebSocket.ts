@@ -252,6 +252,15 @@ export interface SpeedStatusData {
   timestamp: string
 }
 
+/** sport_info1 北峪底盘运动状态信息 */
+export interface SportInfo1Data {
+  v: number
+  w: number
+  angle?: number
+  wheel_speed?: number[]
+  timestamp?: string
+}
+
 /** latency 延迟状态信息 */
 export interface LatencyStatusData {
   latency_ms: number
@@ -622,6 +631,15 @@ export function useRobotWebSocket() {
           ;(robotStore as any).setSpeedStatus(data as SpeedStatusData)
         } else {
           ;(robotStore as any).speedStatus = data as SpeedStatusData
+        }
+        break
+
+      // ---- 北峪底盘运动状态 (线速度/角速度/转向角/轮速) ----
+      case 'sport_info1':
+        if (typeof (robotStore as any).setSportInfo1 === 'function') {
+          ;(robotStore as any).setSportInfo1(data as SportInfo1Data)
+        } else {
+          ;(robotStore as any).sportInfo1 = data as SportInfo1Data
         }
         break
 

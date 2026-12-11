@@ -22,6 +22,7 @@ import type {
   BodyHeightStateData,
   SystemStatusData,
   SpeedStatusData,
+  SportInfo1Data,
   LatencyStatusData,
   GpsMessageData,
   StopStateData,
@@ -78,6 +79,7 @@ export const useRobotStore = defineStore('robot', () => {
   const systemTelemetry = ref<SystemTelemetryData | null>(null)
   const systemStatus = ref<SystemStatusData | null>(null)
   const speedStatus = ref<SpeedStatusData | null>(null)
+  const sportInfo1 = ref<SportInfo1Data | null>(null)
   const latencyStatus = ref<LatencyStatusData | null>(null)
   const gpsMessage = ref<GpsMessageData | null>(null)
   const stopState = ref<StopStateData | null>(null)
@@ -214,6 +216,11 @@ export const useRobotStore = defineStore('robot', () => {
     speedStatus.value = data
   }
 
+  const setSportInfo1 = (data: SportInfo1Data) => {
+    if (!data) return
+    sportInfo1.value = data
+  }
+
   const setLatencyStatus = (data: LatencyStatusData) => {
     if (!data) return
     latencyStatus.value = data
@@ -305,6 +312,8 @@ export const useRobotStore = defineStore('robot', () => {
     bodyHeightState.value = null
     sensorData.value = null
     systemTelemetry.value = null
+    speedStatus.value = null
+    sportInfo1.value = null
     taskStatus.value = null
     taskProgress.value = null
     multitaskStatus.value = null
@@ -516,6 +525,7 @@ export const useRobotStore = defineStore('robot', () => {
     systemTelemetry,
     systemStatus,
     speedStatus,
+    sportInfo1,
     latencyStatus,
     gpsMessage,
     stopState,
@@ -549,6 +559,7 @@ export const useRobotStore = defineStore('robot', () => {
     setSystemTelemetry,
     setSystemStatus,
     setSpeedStatus,
+    setSportInfo1,
     setLatencyStatus,
     setGpsMessage,
     setStopState,

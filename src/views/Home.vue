@@ -568,7 +568,12 @@
       <div class="right-on1 drone-status-card">
         <div class="cardTitle">
           <img src="@/assets/source_data/bg_data/card_logo.png" alt="card logo" />
-          {{ selectedVehicleType === 'four_wheel' ? '无人车状态' : '机器狗状态' }}
+          <span>{{ selectedVehicleType === 'four_wheel' ? '无人车状态' : '机器狗状态' }}</span>
+          <span v-if="selectedVehicleType === 'four_wheel'" class="chassis-life-status">
+            <span class="chassis-life-label">底盘-车体寿命状态：</span>
+            <span v-if="isRobotOnline" class="chassis-life-badge">健康</span>
+            <span v-else class="chassis-life-offline">--</span>
+          </span>
         </div>
         <div class="drone-card-body">
           <div class="on1-bottom">
@@ -2012,11 +2017,12 @@ const formatGroundType = () => robotStore.terrainModeText
 // 格式化步态（来自 robotStore.gaitText）
 const formatGaitType = () => robotStore.gaitText
 
-// 格式化当前速度（来自 0x1009 leg_odom_vel 或 speed_status v）
+// 格式化当前速度（无人车优先 sport_info1.v，兼容旧 speed_status.v；机器狗来自 0x1009 leg_odom_vel）
 const formatRobotSpeed = () => {
   if (selectedVehicleType.value === 'four_wheel') {
-    const v = robotStore.speedStatus?.v
-    if (v !== undefined && v !== null) {
+    const rawV = robotStore.sportInfo1?.v ?? robotStore.speedStatus?.v
+    const v = typeof rawV === 'number' ? rawV : Number(rawV)
+    if (rawV !== undefined && rawV !== null && Number.isFinite(v)) {
       const normalizedV = Math.abs(v) < 0.005 ? 0 : v
       return `${normalizedV.toFixed(2)} m/s`
     }
@@ -12574,6 +12580,45 @@ const handlePageShow = () => {
   width: 18px;
   height: 18px;
   margin-right: 8px;
+}
+
+.chassis-life-status {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  margin-right: 12px;
+  transform: translateY(4px);
+  font-size: 13px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.chassis-life-label {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.chassis-life-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  color: #22c55e;
+  background: rgba(34, 197, 94, 0.16);
+  border: 1px solid rgba(34, 197, 94, 0.45);
+  font-weight: 600;
+  line-height: 1;
+  transform: translateY(1px);
+  text-shadow: 0 0 8px rgba(34, 197, 94, 0.4);
+}
+
+.chassis-life-offline {
+  color: rgba(255, 255, 255, 0.65);
+  font-size: 12px;
 }
 
 .on1-bottom, .on2-bottom, .on3-bottom, .on4-bottom {

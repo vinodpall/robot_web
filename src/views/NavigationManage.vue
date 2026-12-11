@@ -4528,28 +4528,33 @@ watch(() => robotStore.sensorStatus, (status) => {
   navData.value.satellite = formatSensorMessageStatus(status?.gps_msg)
 }, { immediate: true, deep: true })
 
-// 监听 WebSocket 实时速度状态（speed_status 消息中的 v 和 w）
+// 监听 WebSocket 实时速度状态（优先 sport_info1，兼容旧 speed_status 消息中的 v 和 w）
 watch(
-  [() => robotStore.speedStatus, () => robotStore.motionState, selectedVehicleType],
+  [() => robotStore.sportInfo1, () => robotStore.speedStatus, () => robotStore.motionState, selectedVehicleType],
   () => {
+    const speed = robotStore.sportInfo1 ?? robotStore.speedStatus
     if (selectedVehicleType.value === 'four_wheel') {
-      const speed = robotStore.speedStatus
       if (speed) {
-        const v = typeof speed.v === 'number' && Number.isFinite(speed.v) ? (Math.abs(speed.v) < 0.005 ? 0 : speed.v) : 0
-        const w = typeof speed.w === 'number' && Number.isFinite(speed.w) ? (Math.abs(speed.w) < 0.005 ? 0 : speed.w) : 0
+        const rawV = typeof speed.v === 'number' ? speed.v : Number(speed.v)
+        const rawW = typeof speed.w === 'number' ? speed.w : Number(speed.w)
+        const v = Number.isFinite(rawV) ? (Math.abs(rawV) < 0.005 ? 0 : rawV) : 0
+        const w = Number.isFinite(rawW) ? (Math.abs(rawW) < 0.005 ? 0 : rawW) : 0
         navData.value.v = `${v.toFixed(2)} m/s`
         navData.value.w = w.toFixed(2) as any
         return
       }
     } else {
-      // 优先读取 speedStatus，回退读取 motionState 腿部里程计
-      const speed = robotStore.speedStatus
-      if (speed && typeof speed.v === 'number') {
-        const v = Math.abs(speed.v) < 0.005 ? 0 : speed.v
-        const w = typeof speed.w === 'number' && Number.isFinite(speed.w) ? (Math.abs(speed.w) < 0.005 ? 0 : speed.w) : 0
-        navData.value.v = `${v.toFixed(2)} m/s`
-        navData.value.w = w.toFixed(2) as any
-        return
+      // 优先读取 sportInfo1 / speedStatus，回退读取 motionState 腿部里程计
+      if (speed && speed.v !== undefined && speed.v !== null) {
+        const rawV = typeof speed.v === 'number' ? speed.v : Number(speed.v)
+        const rawW = typeof speed.w === 'number' ? speed.w : Number(speed.w)
+        if (Number.isFinite(rawV)) {
+          const v = Math.abs(rawV) < 0.005 ? 0 : rawV
+          const w = Number.isFinite(rawW) ? (Math.abs(rawW) < 0.005 ? 0 : rawW) : 0
+          navData.value.v = `${v.toFixed(2)} m/s`
+          navData.value.w = w.toFixed(2) as any
+          return
+        }
       }
       const vel = robotStore.motionState?.leg_odom_vel
       const vx = Array.isArray(vel) ? vel[0] : undefined
