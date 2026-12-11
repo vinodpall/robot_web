@@ -242,6 +242,7 @@ export interface Robot {
   current_task_id: string | null
   current_task_name: string | null
   extra_data: any
+  avatar_url?: string | null
   is_active: boolean
   last_heartbeat: string | null
   created_at: string

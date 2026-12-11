@@ -848,6 +848,23 @@ export const robotApi = {
   },
   updateRobot: (robotId: string, data: Partial<Robot>) => {
     return apiClient.put<Robot>(`/robots/${encodeURIComponent(robotId)}`, data)
+  },
+  uploadRobotAvatar: (robotId: string, file: File | Blob, filename?: string) => {
+    const formData = new FormData()
+    if (file instanceof File) {
+      formData.append('file', file, filename || file.name)
+    } else {
+      formData.append('file', file, filename || 'avatar.webp')
+    }
+    return apiClient.post<{ message: string; avatar_url: string }>(
+      `/robots/${encodeURIComponent(robotId)}/avatar`,
+      formData
+    )
+  },
+  deleteRobotAvatar: (robotId: string) => {
+    return apiClient.delete<{ message: string }>(
+      `/robots/${encodeURIComponent(robotId)}/avatar`
+    )
   }
 }
 
@@ -955,6 +972,7 @@ export const navigationApi = {
     obs_mode: number;
     track_name: string;
     taskpoint_name: string;
+    circle?: number;
   }) => {
     return apiClient.post(`/navigation/${robotId}/start_track`, data)
   },
@@ -964,6 +982,7 @@ export const navigationApi = {
     obs_mode: number;
     track_name: string;
     taskpoint_name: string;
+    circle?: number;
   }) => {
     return apiClient.post(`/navigation/${robotId}/start_track`, data)
   },
@@ -1003,7 +1022,7 @@ export const navigationApi = {
   },
   slamOnline: (robotId: string, data: {
     action: number;
-    map_name: string;
+    map_name?: string;
   }) => {
     return apiClient.post(`/navigation/${robotId}/slam_online`, data)
   },
@@ -1027,8 +1046,25 @@ export const navigationApi = {
   },
   insControl: (robotId: string, data: {
     action: number;
+    ref_map?: string;
   }) => {
-    return apiClient.post(`/navigation/${robotId}/ins_control`, data)
+    return apiClient.post<{
+      message?: string;
+      response?: {
+        msg?: {
+          result?: number;
+          error_code?: string | number;
+          error_msg?: string;
+        };
+        request_id?: string;
+      };
+      msg?: {
+        result?: number;
+        error_code?: string | number;
+        error_msg?: string;
+      };
+      request_id?: string;
+    }>(`/navigation/${robotId}/ins_control`, data)
   },
   setInsOrigin: (robotId: string, data: {
     action: number;
@@ -1427,11 +1463,46 @@ export interface CameraInfo {
   PassWord: string
   MainUrl: string
   SubUrl: string
+  Scope?: string
+}
+
+export interface CameraConfigPayload {
+  CamKey: string
+  CamName?: string
+  MainUrl?: string
+  SubUrl?: string
+  Ip?: string
+  UserName?: string
+  PassWord?: string
+  PtzName?: string
+  CamType?: string
+  PtzType?: string
+}
+
+export interface CameraConfigResponse {
+  result: number
+  cam_key: string
+  created: boolean | null
+  camera: CameraInfo | null
+  changed_files: string[]
+  restart_required: string[]
+  warnings: string[]
 }
 
 export const cameraApi = {
   getCameraList: (robotId: string, signal?: AbortSignal) => {
     return apiClient.get<{ data: CameraInfo[]; request_id: string }>(`/cameras/${robotId}/list`, undefined, { signal })
+  },
+  saveCameraConfig: (robotId: string, data: CameraConfigPayload) => {
+    return apiClient.post<CameraConfigResponse>(
+      `/cameras/${encodeURIComponent(robotId)}/config`,
+      data
+    )
+  },
+  deleteCameraConfig: (robotId: string, camKey: string) => {
+    return apiClient.delete<CameraConfigResponse>(
+      `/cameras/${encodeURIComponent(robotId)}/config/${encodeURIComponent(camKey)}`
+    )
   },
   startCameraStream: (robotId: string, camKey: string, useSubStream = false, signal?: AbortSignal) => {
     return apiClient.post<{ message: string; cam_key: string; stream_url: string; rtmp_push_url: string }>(

@@ -1437,6 +1437,36 @@
       </div>
     </div>
 
+    <!-- 开启 INS 选择参考地图对话框 -->
+    <div v-if="insStartDialogVisible" class="recording-dialog-overlay" @click="!insStartSubmitting && (insStartDialogVisible = false)">
+      <div class="recording-dialog-card card" @click.stop style="max-width: 380px; width: 90%;">
+        <div class="recording-dialog-header">
+          开启 INS
+          <button class="dialog-close-btn" :disabled="insStartSubmitting" @click="insStartDialogVisible = false">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+              <path d="M12 4L4 12M4 4L12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </button>
+        </div>
+        <div class="recording-dialog-body" style="text-align: left;">
+          <label style="display: block; font-size: 13px; color: #bfe8ff; margin-bottom: 8px;">参考地图（选填）</label>
+          <select v-model="insRefMap" class="recording-input" :disabled="insStartSubmitting" style="cursor: pointer;">
+            <option value="">不指定参考地图（默认）</option>
+            <option v-for="map in navMapList" :key="map" :value="map">{{ map }}</option>
+          </select>
+          <div style="font-size: 12px; color: #8cb7cc; margin-top: 8px; line-height: 1.5;">
+            指定后将按该地图的任务文件和 RTK 原点启动 INS；不指定则与默认方式一致。
+          </div>
+        </div>
+        <div class="recording-dialog-actions">
+          <button class="map-btn map-btn-primary" :disabled="insStartSubmitting" @click="confirmStartIns">
+            {{ insStartSubmitting ? '启动中...' : '确定开启' }}
+          </button>
+          <button class="map-btn" :disabled="insStartSubmitting" @click="insStartDialogVisible = false">取消</button>
+        </div>
+      </div>
+    </div>
+
     <!-- 录包名称输入对话框 -->
     <div v-if="recordingDialogVisible" class="recording-dialog-overlay">
       <div class="recording-dialog-card card">
@@ -4457,10 +4487,10 @@ watch(
   { immediate: true, deep: true }
 )
 
-const navigationEnabled = computed(() => robotStore.cmdStatus?.nav === 1)
+const navigationEnabled = computed(() => Number(robotStore.cmdStatus?.nav ?? 0) === 1)
 const isTrackTaskRunning = computed(() => taskExecutionStore.isTrackTaskRunning)
-const insEnabled = computed(() => robotStore.cmdStatus?.ins === 1)
-const msfEnabled = computed(() => robotStore.cmdStatus?.msf === 1)
+const insEnabled = computed(() => Number(robotStore.cmdStatus?.ins ?? 0) === 1)
+const msfEnabled = computed(() => Number(robotStore.cmdStatus?.msf ?? 0) === 1)
 /** 导航 / INS / MSF 任一模式开启 */
 const hasNavModeEnabled = computed(() => navigationEnabled.value || insEnabled.value || msfEnabled.value)
 const selectedVehicleType = computed(() => {
@@ -4659,34 +4689,85 @@ const handleToggleNavStop = async () => {
   }
 }
 
+const insStartDialogVisible = ref(false)
+const insRefMap = ref('')
+const insStartSubmitting = ref(false)
+
+const resolveInsErrorMessage = (err: any, fallback: string): string => {
+  if (err?.status === 504) {
+    return err?.detail || '机器人 10 秒内未响应，INS 控制超时'
+  }
+  return err?.detail || err?.message || fallback
+}
+
+const confirmStartIns = async () => {
+  if (insStartSubmitting.value) return
+  const robotId = deviceStore.selectedRobotId
+  if (!robotId) {
+    showErrorMessage('未选择机器人')
+    return
+  }
+
+  insStartSubmitting.value = true
+  try {
+    const payload: { action: number; ref_map?: string } = { action: 1 }
+    const refMap = insRefMap.value.trim()
+    if (refMap) {
+      payload.ref_map = refMap
+    }
+    const res = await navigationApi.insControl(robotId, payload)
+    const msgObj = res?.response?.msg ?? res?.msg
+    if (msgObj && msgObj.result === 0) {
+      showErrorMessage(res?.message || msgObj.error_msg || 'INS启动失败')
+      return
+    }
+    insStartDialogVisible.value = false
+    showSuccessMessage(res?.message || '开启INS成功')
+  } catch (err: any) {
+    console.error('开启INS失败:', err)
+    showErrorMessage(resolveInsErrorMessage(err, '开启INS失败'))
+  } finally {
+    insStartSubmitting.value = false
+  }
+}
+
 const handleStartINS = () => {
   if (navigationEnabled.value || msfEnabled.value) {
     showErrorMessage('请先关闭导航或MSF')
     return
   }
 
-  const action = insEnabled.value ? '关闭' : '开启'
-  showConfirmDialog({
-    title: `${action}INS`,
-    message: `确定要${action}INS吗？`,
-    onConfirm: async () => {
-      try {
-        const robotId = deviceStore.selectedRobotId
-        if (!robotId) {
-          showErrorMessage('未选择机器人')
-          return
-        }
+  if (insEnabled.value) {
+    showConfirmDialog({
+      title: '关闭INS',
+      message: '确定要关闭INS吗？',
+      onConfirm: async () => {
+        try {
+          const robotId = deviceStore.selectedRobotId
+          if (!robotId) {
+            showErrorMessage('未选择机器人')
+            return
+          }
 
-        await navigationApi.insControl(robotId, {
-          action: insEnabled.value ? 0 : 1
-        })
-        showSuccessMessage(`${action}INS成功`)
-      } catch (err) {
-        console.error(`${action}INS失败:`, err)
-        showErrorMessage(`${action}INS失败`)
+          const res = await navigationApi.insControl(robotId, {
+            action: 0
+          })
+          const msgObj = res?.response?.msg ?? res?.msg
+          if (msgObj && msgObj.result === 0) {
+            showErrorMessage(res?.message || msgObj.error_msg || '关闭INS失败')
+            return
+          }
+          showSuccessMessage(res?.message || '关闭INS成功')
+        } catch (err: any) {
+          console.error('关闭INS失败:', err)
+          showErrorMessage(resolveInsErrorMessage(err, '关闭INS失败'))
+        }
       }
-    }
-  })
+    })
+  } else {
+    insRefMap.value = selectedNavMap.value || ''
+    insStartDialogVisible.value = true
+  }
 }
 
 const handleInitINS = () => {
@@ -8144,15 +8225,19 @@ const stopSlamOnlineRequest = async () => {
       return
     }
 
-    const activeMapName = slamOnlineActiveName.value || 
-                          localStorage.getItem(`slam_online_active_name_${robotId}`) || 
-                          robotStore.cmdStatus?.map_name || 
-                          ''
+    const activeMapName = (
+      slamOnlineActiveName.value ||
+      localStorage.getItem(`slam_online_active_name_${robotId}`) ||
+      robotStore.cmdStatus?.map_name ||
+      ''
+    ).trim()
 
-    await navigationApi.slamOnline(robotId, {
-      action: 0,
-      map_name: activeMapName  // 关闭时传回当前地图名称
-    })
+    const stopPayload: { action: number; map_name?: string } = { action: 0 }
+    if (activeMapName) {
+      stopPayload.map_name = activeMapName // 关闭时传回当前地图名称；为空时由平台自动补全
+    }
+
+    await navigationApi.slamOnline(robotId, stopPayload)
 
     showSuccessMessage('关闭实时建图指令已发送')
     // 不立即释放 loading，等待 isSlamOnline 变为 false（cmd_status 反馈）时再释放

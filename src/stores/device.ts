@@ -82,6 +82,20 @@ export const useDeviceStore = defineStore('device', () => {
     }
   }
 
+  // 更新指定机器人的头像 URL 并同步缓存
+  const updateRobotAvatarUrl = (robotId: string, avatarUrl: string | null) => {
+    const idx = robots.value.findIndex(r => String(r.robot_id) === String(robotId))
+    if (idx !== -1) {
+      robots.value[idx] = {
+        ...robots.value[idx],
+        avatar_url: avatarUrl
+      }
+      if (String(selectedRobotId.value) === String(robotId)) {
+        localStorage.setItem('selected_robot_info', JSON.stringify(robots.value[idx]))
+      }
+    }
+  }
+
   // 从本地缓存恢复设备列表
   const hydrateFromCache = () => {
     try {
@@ -124,6 +138,7 @@ export const useDeviceStore = defineStore('device', () => {
     setRobots,
     setSelectedDock,
     setSelectedRobot,
+    updateRobotAvatarUrl,
     hydrateFromCache,
     getDeviceBySn,
     getDockSns,

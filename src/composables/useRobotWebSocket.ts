@@ -407,9 +407,47 @@ export function useRobotWebSocket() {
         break
 
       // ---- 任务状态 ----
-      case 'cmd_status':
-        robotStore.setCmdStatus(data as CmdStatusData)
+      case 'cmd_status': {
+        let cmdPayload: any = data
+        if (typeof cmdPayload === 'string') {
+          try {
+            cmdPayload = JSON.parse(cmdPayload)
+          } catch (e) {
+            console.error('Failed to parse cmd_status string', e)
+          }
+        }
+        if (cmdPayload && typeof cmdPayload === 'object' && cmdPayload.msg && typeof cmdPayload.msg === 'object') {
+          cmdPayload = { ...cmdPayload, ...cmdPayload.msg }
+        }
+        if (cmdPayload && typeof cmdPayload === 'object') {
+          const numericFlags = [
+            'nav',
+            'ins',
+            'ins_origin',
+            'msf',
+            'track',
+            'charge',
+            'track_record',
+            'change_pcd',
+            'data_record',
+            'slam',
+            'slam_online'
+          ]
+          const normalized: Record<string, any> = { ...cmdPayload }
+          for (const key of numericFlags) {
+            if (normalized[key] !== undefined && normalized[key] !== null) {
+              if (typeof normalized[key] === 'boolean') {
+                normalized[key] = normalized[key] ? 1 : 0
+              } else {
+                const n = Number(normalized[key])
+                if (Number.isFinite(n)) normalized[key] = n
+              }
+            }
+          }
+          robotStore.setCmdStatus(normalized as CmdStatusData)
+        }
         break
+      }
 
       case 'multitask_status':
         robotStore.setMultitaskStatus(data as MultiTaskStatusData)

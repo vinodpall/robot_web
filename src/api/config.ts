@@ -80,6 +80,10 @@ export class ApiClient {
                 headers.set(key, value)
             })
         }
+        // FormData 由浏览器自动生成 multipart/form-data 及 boundary
+        if (options.body instanceof FormData) {
+            headers.delete('Content-Type')
+        }
 
         const config: RequestInit = {
             ...options,
@@ -103,8 +107,18 @@ export class ApiClient {
             }
 
             if (!response.ok) {
-                // 直接抛出data，这样catch能拿到后端的detail字段
-                throw data;
+                // 直接抛出data，这样catch能拿到后端的detail字段，同时附加HTTP状态码
+                if (data && typeof data === 'object') {
+                    if (data.status === undefined) {
+                        data.status = response.status
+                    }
+                    throw data
+                }
+                throw {
+                    status: response.status,
+                    detail: typeof data === 'string' && data ? data : `HTTP ${response.status}`,
+                    message: typeof data === 'string' && data ? data : `HTTP ${response.status}`
+                }
             }
             return data;
         } catch (error) {
@@ -139,7 +153,9 @@ export class ApiClient {
 
         // 如果data是字符串且options中指定了Content-Type为form-urlencoded，直接使用
         const contentType = this.getHeaderValue(options?.headers, 'content-type') || ''
-        if (typeof data === 'string' && contentType.includes('application/x-www-form-urlencoded')) {
+        if (data instanceof FormData) {
+            body = data
+        } else if (typeof data === 'string' && contentType.includes('application/x-www-form-urlencoded')) {
             body = data
         } else {
             // 否则按JSON格式处理

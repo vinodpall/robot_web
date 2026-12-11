@@ -902,8 +902,8 @@
                 <div class="zhuangtai4">
                   <div :class="isRobotOnline ? 'robot-status-online' : 'robot-status-offline'">{{ isRobotOnline ? '在线' : '离线' }}</div>
                 </div>
-                <div class="img" :class="currentRobotModelClass">
-                  <img :src="currentRobotDisplayImage" alt="device" />
+                <div class="img" :class="[currentRobotModelClass, { 'has-custom-avatar': hasCustomRobotAvatar }]">
+                  <img :src="currentRobotDisplayImage" alt="device" @error="handleRobotAvatarError" />
                 </div>
               </div>
               <div class="b-top-right">
@@ -1512,6 +1512,19 @@
               </select>
             </div>
           </div>
+          <div class="dispatch-task-row">
+            <label>循迹圈数：</label>
+            <input
+              v-model="trackStartDialog.form.circle"
+              type="number"
+              min="1"
+              step="1"
+              class="mission-select"
+              style="padding-right: 12px;"
+              :disabled="trackStartDialog.loading"
+              placeholder="留空表示一直循环（≥ 1）"
+            />
+          </div>
           <div class="dispatch-task-row" v-if="selectedVehicleType !== 'four_wheel'">
             <label>步态选择：</label>
             <div class="custom-select-wrapper">
@@ -1671,6 +1684,40 @@
 
     <!-- MSF 定位模式选择弹窗 -->
     <Teleport to="body">
+      <div v-if="insStartDialogVisible" class="recording-dialog-overlay" @click="!insStartSubmitting && (insStartDialogVisible = false)" style="z-index: 10000;">
+        <div class="recording-dialog-card card msf-mode-dialog" @click.stop style="max-width: 360px; width: 90%;">
+          <div class="recording-dialog-header" style="display: flex; justify-content: space-between; align-items: center;">
+            <span>开启 INS</span>
+            <button class="dialog-close-btn" :disabled="insStartSubmitting" @click="insStartDialogVisible = false">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path d="M12 4L4 12M4 4L12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </button>
+          </div>
+          <div class="recording-dialog-body" style="padding: 16px 20px;">
+            <label style="display: block; font-size: 13px; color: #bfe8ff; margin-bottom: 8px;">参考地图（选填）</label>
+            <select
+              v-model="insRefMap"
+              class="mission-select"
+              :disabled="insStartSubmitting"
+              style="width: 100%; height: 36px; padding: 0 10px; background: rgba(12, 42, 62, 0.8); color: #ffffff; border: 1px solid rgba(103, 213, 253, 0.35); border-radius: 6px;"
+            >
+              <option value="">不指定参考地图（默认）</option>
+              <option v-for="map in mapList" :key="map" :value="map">{{ map }}</option>
+            </select>
+            <div style="font-size: 12px; color: #8cb7cc; margin-top: 8px; line-height: 1.5;">
+              指定后将按该地图的任务文件和 RTK 原点启动 INS；不指定则与默认方式一致。
+            </div>
+          </div>
+          <div class="recording-dialog-actions" style="padding: 12px 16px; display: flex; justify-content: center; gap: 16px; border-top: 1px solid rgba(103, 213, 253, 0.15);">
+            <button class="map-btn map-btn-primary" :disabled="insStartSubmitting" @click="confirmStartInsDialog" style="min-width: 84px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;">
+              <span>{{ insStartSubmitting ? '启动中...' : '确定' }}</span>
+            </button>
+            <button class="map-btn map-btn-secondary" :disabled="insStartSubmitting" @click="insStartDialogVisible = false" style="min-width: 84px;">取消</button>
+          </div>
+        </div>
+      </div>
+
       <div v-if="msfModeDialogVisible" class="recording-dialog-overlay" @click="msfModeDialogVisible = false" style="z-index: 10000;">
         <div class="recording-dialog-card card msf-mode-dialog" @click.stop style="max-width: 320px; width: 90%;">
           <div class="recording-dialog-header" style="display: flex; justify-content: space-between; align-items: center;">
@@ -2278,10 +2325,10 @@ const isRobotBatteryFull = computed(() => {
   return Number.isFinite(level) && level >= 100
 })
 
-// 导航、INS、MSF 状态（初始值直接读取 store，避免 watch immediate 顺序问题）
-const navigationEnabled = ref(robotStore.cmdStatus?.nav === 1)
-const insEnabled = ref(robotStore.cmdStatus?.ins === 1)
-const msfEnabled = ref(robotStore.cmdStatus?.msf === 1)
+// 导航、INS、MSF 状态直接响应式读取 store，避免 watch 时序或漏同步
+const navigationEnabled = computed(() => Number(robotStore.cmdStatus?.nav ?? 0) === 1)
+const insEnabled = computed(() => Number(robotStore.cmdStatus?.ins ?? 0) === 1)
+const msfEnabled = computed(() => Number(robotStore.cmdStatus?.msf ?? 0) === 1)
 const hasRobotRtk = computed(() => {
   const robot = deviceStore.selectedRobot as any
   const extraRaw = robot?.extra_data ?? null
@@ -2307,14 +2354,6 @@ const hasRobotRtk = computed(() => {
 const navigationLoading = ref(false)
 const insLoading = ref(false)
 const msfLoading = ref(false)
-
-// cmd_status 同步到本地按钮状态
-watch(() => robotStore.cmdStatus, (status) => {
-  if (!status) return
-  navigationEnabled.value = status.nav === 1
-  insEnabled.value = status.ins === 1
-  msfEnabled.value = status.msf === 1
-}, { deep: true })
 
 // 各字段单独监听：只有对应字段值发生变化时才清除 loading
 // 避免无关 cmd_status 消息将 loading 提前清除
@@ -4282,14 +4321,31 @@ const taskPieChart1Ref = ref<HTMLElement | null>(null)
 const taskPieChart2Ref = ref<HTMLElement | null>(null)
 const lineChartRef = ref<HTMLElement | null>(null)
 
+// 动态获取机器人详情，保证数据最新
+const currentRobotDetail = ref<any>(null)
+
 // 选中车辆类型与传感器监控相关变量
 const selectedVehicleType = computed(() => {
   return deviceStore.selectedVehicleType || (deviceStore.isVehicle ? 'four_wheel' : 'dog')
 })
+const robotAvatarLoadFailed = ref(false)
+const currentRobotAvatarUrl = computed(() => {
+  return currentRobotDetail.value?.avatar_url ?? deviceStore.selectedRobot?.avatar_url ?? null
+})
+const hasCustomRobotAvatar = computed(() => Boolean(currentRobotAvatarUrl.value) && !robotAvatarLoadFailed.value)
 const currentRobotDisplayImage = computed(() => {
   const robotId = deviceStore.selectedRobotId || deviceStore.selectedRobot?.robot_id || localStorage.getItem('selected_robot_id') || ''
   const robotName = deviceStore.selectedRobot?.name || currentRobotDetail.value?.name || ''
-  return getRobotImage(selectedVehicleType.value, robotId, robotName)
+  const avatarUrl = robotAvatarLoadFailed.value ? null : currentRobotAvatarUrl.value
+  return getRobotImage(selectedVehicleType.value, robotId, robotName, avatarUrl)
+})
+const handleRobotAvatarError = () => {
+  if (currentRobotAvatarUrl.value && !robotAvatarLoadFailed.value) {
+    robotAvatarLoadFailed.value = true
+  }
+}
+watch(currentRobotAvatarUrl, () => {
+  robotAvatarLoadFailed.value = false
 })
 const currentRobotModelClass = computed(() => {
   const robotId = deviceStore.selectedRobotId || deviceStore.selectedRobot?.robot_id || localStorage.getItem('selected_robot_id') || ''
@@ -4300,11 +4356,6 @@ const sensorChartRef = ref<HTMLElement | null>(null)
 let sensorChart: echarts.ECharts | null = null
 let sensorRefreshTimer: number | null = null
 
-
-
-
-// 动态获取机器人详情，保证数据最新
-const currentRobotDetail = ref<any>(null)
 watch(() => deviceStore.selectedRobotId, async (newId) => {
   currentRobotDetail.value = null
   if (newId) {
@@ -8601,6 +8652,7 @@ const trackStartDialog = ref({
     obs_mode: 1, // 0=无避障, 1=停障模式, 2=绕障模式
     track_name: '',
     taskpoint_name: '',
+    circle: '' as string | number, // 可选，循迹圈数（>=1），留空表示一直循环
     gait_type: 0 // 0=行走步态, 1=斜坡步态, 2=越障步态, 3=楼梯步态, 4=帧楼梯步态, 5=帧45°楼梯步态, 6=L行走步态, 7=山地步态, 8=静音步态
   }
 })
@@ -9706,6 +9758,7 @@ const handleDispatchTask = () => {
   trackStartDialog.value.form.track_name = selectedTrack.value
   trackStartDialog.value.form.taskpoint_name = ''
   trackStartDialog.value.form.obs_mode = 1
+  trackStartDialog.value.form.circle = ''
   trackStartDialog.value.form.gait_type = 0
   trackStartDialog.value.form.wait = 0
   resetTrackStartProgress()
@@ -10021,23 +10074,73 @@ const handleEnableIns = () => {
     return
   }
   
-  const action = insEnabled.value ? '关闭' : '开启'
-  showConfirmDialog(`确定要${action}INS吗？`, async () => {
-    insLoading.value = true
-    try {
-      const robotId = deviceStore.selectedRobotId
-      if (!robotId) { insLoading.value = false; return }
+  if (insEnabled.value) {
+    showConfirmDialog('确定要关闭INS吗？', async () => {
+      insLoading.value = true
+      try {
+        const robotId = deviceStore.selectedRobotId
+        if (!robotId) { insLoading.value = false; return }
 
-      // action: 1 开启, 0 关闭；状态由 cmd_status WebSocket 反馈更新
-      await navigationApi.insControl(robotId, {
-        action: insEnabled.value ? 0 : 1
-      })
-    } catch (err) {
-      insLoading.value = false
-      console.error(`${action}INS失败:`, err)
-      alert(`${action}INS失败`)
+        // action: 0 关闭；状态由 cmd_status WebSocket 反馈更新
+        const res = await navigationApi.insControl(robotId, { action: 0 })
+        const msgObj = res?.response?.msg ?? res?.msg
+        if (msgObj && msgObj.result === 0) {
+          insLoading.value = false
+          showError(res?.message || msgObj.error_msg || '关闭INS失败')
+        }
+      } catch (err: any) {
+        insLoading.value = false
+        console.error('关闭INS失败:', err)
+        const msg = err?.status === 504
+          ? (err?.detail || '机器人 10 秒内未响应，关闭INS超时')
+          : (err?.detail || err?.message || '关闭INS失败')
+        showError(msg)
+      }
+    })
+  } else {
+    insRefMap.value = selectedMap.value || ''
+    insStartDialogVisible.value = true
+  }
+}
+
+const insStartDialogVisible = ref(false)
+const insRefMap = ref('')
+const insStartSubmitting = ref(false)
+
+const confirmStartInsDialog = async () => {
+  if (insStartSubmitting.value) return
+  const robotId = deviceStore.selectedRobotId
+  if (!robotId) {
+    showError('未选择机器人')
+    return
+  }
+
+  insStartSubmitting.value = true
+  insLoading.value = true
+  try {
+    const payload: { action: number; ref_map?: string } = { action: 1 }
+    const refMap = insRefMap.value.trim()
+    if (refMap) {
+      payload.ref_map = refMap
     }
-  })
+    const res = await navigationApi.insControl(robotId, payload)
+    const msgObj = res?.response?.msg ?? res?.msg
+    if (msgObj && msgObj.result === 0) {
+      insLoading.value = false
+      showError(res?.message || msgObj.error_msg || 'INS启动失败')
+      return
+    }
+    insStartDialogVisible.value = false
+  } catch (err: any) {
+    insLoading.value = false
+    console.error('开启INS失败:', err)
+    const msg = err?.status === 504
+      ? (err?.detail || '机器人 10 秒内未响应，开启INS超时')
+      : (err?.detail || err?.message || '开启INS失败')
+    showError(msg)
+  } finally {
+    insStartSubmitting.value = false
+  }
 }
 
 const msfModeDialogVisible = ref(false)
@@ -10478,14 +10581,36 @@ const onTrackStartConfirm = async () => {
       })
     }
 
+    const rawCircle = form.circle
+    let parsedCircle: number | undefined
+    if (rawCircle !== '' && rawCircle !== null && rawCircle !== undefined) {
+      const n = Number(rawCircle)
+      if (!Number.isInteger(n) || n < 1) {
+        showError('循迹圈数需为大于等于 1 的整数（留空表示一直循环）')
+        return
+      }
+      parsedCircle = n
+    }
+
     pushTrackStartStep('发送循迹任务启动指令')
-    const response = await navigationApi.stopTrack(robotId, {
+    const startPayload: {
+      action: number
+      wait: number
+      obs_mode: number
+      track_name: string
+      taskpoint_name: string
+      circle?: number
+    } = {
       action: 1,
       wait: form.wait ?? 0,
       obs_mode: form.obs_mode,
       track_name: form.track_name,
       taskpoint_name: form.taskpoint_name
-    })
+    }
+    if (parsedCircle !== undefined) {
+      startPayload.circle = parsedCircle
+    }
+    const response = await navigationApi.stopTrack(robotId, startPayload)
     
     // 根据返回结果判断是否成功
     const startMsg = (response as any)?.response?.msg || (response as any)?.msg

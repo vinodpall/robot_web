@@ -451,6 +451,19 @@
                 </span>
               </div>
             </div>
+            <div class="dispatch-task-row">
+              <label>循迹圈数：</label>
+              <input
+                v-model="trackStartDialog.form.circle"
+                type="number"
+                min="1"
+                step="1"
+                class="mission-select"
+                style="padding-right: 12px;"
+                :disabled="trackStartDialog.loading"
+                placeholder="留空表示一直循环（≥ 1）"
+              />
+            </div>
             <div class="dispatch-task-row" v-if="selectedVehicleType !== 'four_wheel'">
               <label>步态选择：</label>
               <div class="custom-select-wrapper">
@@ -1820,6 +1833,7 @@ const trackStartDialog = ref({
     obs_mode: 1, // 0=无避障, 1=停障模式, 2=绕障模式
     track_name: '',
     taskpoint_name: '',
+    circle: '' as string | number, // 可选，循迹圈数（>=1），留空表示一直循环
     gait_type: 0 // 0=行走步态, 1=斜坡步态, 2=越障步态, 3=楼梯步态, 4=帧楼梯步态, 5=帧45°楼梯步态, 6=L行走步态, 7=山地步态, 8=静音步态
   }
 })
@@ -1889,6 +1903,7 @@ const handleStartTrack = async () => {
   trackStartDialog.value.form.track_name = selectedRouteName.value
   trackStartDialog.value.form.taskpoint_name = selectedTaskGroupName.value
   trackStartDialog.value.form.obs_mode = 1
+  trackStartDialog.value.form.circle = ''
   trackStartDialog.value.form.gait_type = 0
   trackStartDialog.value.form.wait = 0
   trackStartDialog.value.loading = false
@@ -2186,14 +2201,36 @@ const onTrackStartConfirm = async () => {
       )
     }
 
+    const rawCircle = form.circle
+    let parsedCircle: number | undefined
+    if (rawCircle !== '' && rawCircle !== null && rawCircle !== undefined) {
+      const n = Number(rawCircle)
+      if (!Number.isInteger(n) || n < 1) {
+        showMissionError('循迹圈数需为大于等于 1 的整数（留空表示一直循环）')
+        return
+      }
+      parsedCircle = n
+    }
+
     pushTrackStartStep('发送循迹任务启动指令')
-    const response = await navigationApi.stopTrack(robotId, {
+    const startPayload: {
+      action: number
+      wait: number
+      obs_mode: number
+      track_name: string
+      taskpoint_name: string
+      circle?: number
+    } = {
       action: 1,
       wait: form.wait ?? 0,
       obs_mode: form.obs_mode,
       track_name: form.track_name,
       taskpoint_name: form.taskpoint_name
-    })
+    }
+    if (parsedCircle !== undefined) {
+      startPayload.circle = parsedCircle
+    }
+    const response = await navigationApi.stopTrack(robotId, startPayload)
     
     console.log('启动循迹任务响应:', response)
     
