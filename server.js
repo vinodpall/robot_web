@@ -25,6 +25,9 @@ import { fileURLToPath } from 'node:url'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DIST_DIR = path.join(__dirname, 'dist')
 const PORT = parseInt(process.env.PORT || process.argv[2] || '4173', 10)
+const SSL_CERT = (process.env.SSL_CERT || '').trim()
+const SSL_KEY = (process.env.SSL_KEY || '').trim()
+const LIVEKIT_URL = (process.env.LIVEKIT_URL || '').trim()
 
 // MIME 类型
 const MIME = {
@@ -137,6 +140,65 @@ function rtcProxy(req, res, next) {
     proxyReq.end()
   } else {
     req.pipe(proxyReq)
+  }
+}
+
+// ---- LiveKit 同源代理中间件（可选，设置 LIVEKIT_URL 后启用） ----
+function livekitProxy(req, res, next) {
+  if (!LIVEKIT_URL || !req.url) return next()
+  if (!req.url.startsWith('/livekit/') && req.url !== '/livekit') return next()
+
+  try {
+    const strippedPath = req.url.replace(/^\/livekit(?=\/|$)/, '') || '/'
+    const targetUrl = new URL(strippedPath, LIVEKIT_URL)
+    const isHttps = targetUrl.protocol === 'https:' || targetUrl.protocol === 'wss:'
+    const requester = isHttps ? https : http
+    const targetPort = targetUrl.port || (isHttps ? '443' : '80')
+    const targetPath = targetUrl.pathname + targetUrl.search
+
+    const headers = { ...req.headers, host: targetUrl.host }
+    const proxyReq = requester.request(
+      {
+        hostname: targetUrl.hostname,
+        port: parseInt(targetPort, 10),
+        path: targetPath,
+        method: req.method,
+        headers,
+        ...(isHttps ? { rejectUnauthorized: false } : {})
+      },
+      (proxyRes) => {
+        res.writeHead(proxyRes.statusCode, proxyRes.headers)
+        proxyRes.pipe(res)
+      }
+    )
+
+    proxyReq.on('error', (err) => {
+      console.error('[LiveKit代理] 转发失败:', err.message)
+      if (!res.headersSent) {
+        res.writeHead(502)
+        res.end('LiveKit Proxy Bad Gateway')
+      }
+    })
+
+    proxyReq.setTimeout(15000, () => {
+      proxyReq.destroy()
+      if (!res.headersSent) {
+        res.writeHead(504)
+        res.end('LiveKit Proxy Timeout')
+      }
+    })
+
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS' || !req.method) {
+      proxyReq.end()
+    } else {
+      req.pipe(proxyReq)
+    }
+  } catch (err) {
+    console.error('[LiveKit代理] 解析目标 URL 失败:', err.message)
+    if (!res.headersSent) {
+      res.writeHead(500)
+      res.end('LiveKit Proxy Error')
+    }
   }
 }
 
@@ -279,95 +341,137 @@ function runMiddleware(middlewares, req, res) {
   next()
 }
 
-// ---- 启动服务器 ----
-const server = http.createServer((req, res) => {
+// ---- 启动服务器（配置有效证书时自动启用 HTTPS，否则回退 HTTP） ----
+const requestHandler = (req, res) => {
   runMiddleware([
+    livekitProxy,
     backendApiProxy,
     dynamicRobotProxy,
     rtcProxy,
     staticServe,
   ], req, res)
-})
+}
+
+let isHttpsEnabled = false
+let server
+if (SSL_CERT && SSL_KEY && fs.existsSync(SSL_CERT) && fs.existsSync(SSL_KEY)) {
+  try {
+    const tlsOptions = {
+      cert: fs.readFileSync(SSL_CERT),
+      key: fs.readFileSync(SSL_KEY),
+    }
+    server = https.createServer(tlsOptions, requestHandler)
+    isHttpsEnabled = true
+  } catch (err) {
+    console.error('[HTTPS] 读取证书失败，将回退到 HTTP 模式:', err.message)
+    server = http.createServer(requestHandler)
+  }
+} else {
+  if (SSL_CERT || SSL_KEY) {
+    console.log(`[HTTPS] 未检测到证书文件 (${SSL_CERT || '未设置'} / ${SSL_KEY || '未设置'})，当前以 HTTP 模式启动`)
+  }
+  server = http.createServer(requestHandler)
+}
 
 // ---- WebSocket 升级代理 ----
-server.on('upgrade', (req, socket, head) => {
-  if (!BACKEND_URL || !req.url) {
+function proxyWsUpgrade(req, socket, targetBaseUrl, rewrittenPath, label) {
+  try {
+    const targetUrl = new URL(rewrittenPath, targetBaseUrl)
+    const targetHost = targetUrl.hostname
+    const isHttps = targetUrl.protocol === 'https:' || targetUrl.protocol === 'wss:'
+    const requester = isHttps ? https : http
+    const targetPort = targetUrl.port || (isHttps ? '443' : '80')
+    const targetPath = targetUrl.pathname + targetUrl.search
+
+    console.log(`[${label}] 转发 WebSocket 升级请求: ${req.url} -> ${targetHost}:${targetPort}${targetPath}`)
+
+    const proxyReq = requester.request({
+      hostname: targetHost,
+      port: parseInt(targetPort, 10),
+      path: targetPath,
+      method: 'GET',
+      headers: {
+        ...req.headers,
+        host: targetUrl.host
+      },
+      ...(isHttps ? { rejectUnauthorized: false } : {})
+    })
+
+    proxyReq.on('upgrade', (proxyRes, proxySocket, proxyHead) => {
+      let responseHeaders = `HTTP/1.1 101 Switching Protocols\r\n`
+      for (const [key, value] of Object.entries(proxyRes.headers)) {
+        if (Array.isArray(value)) {
+          for (const v of value) {
+            responseHeaders += `${key}: ${v}\r\n`
+          }
+        } else if (value !== undefined) {
+          responseHeaders += `${key}: ${value}\r\n`
+        }
+      }
+      responseHeaders += `\r\n`
+
+      socket.write(responseHeaders)
+      if (proxyHead && proxyHead.length > 0) {
+        socket.write(proxyHead)
+      }
+
+      proxySocket.pipe(socket)
+      socket.pipe(proxySocket)
+
+      proxySocket.on('error', (err) => {
+        console.error(`[${label}] 目标 socket 错误:`, err.message)
+        socket.destroy()
+      })
+      socket.on('error', (err) => {
+        console.error(`[${label}] 客户端 socket 错误:`, err.message)
+        proxySocket.destroy()
+      })
+    })
+
+    proxyReq.on('error', (err) => {
+      console.error(`[${label}] 连接目标 WebSocket 失败:`, err.message)
+      socket.destroy()
+    })
+
+    proxyReq.end()
+  } catch (err) {
+    console.error(`[${label}] 解析 WebSocket URL 失败:`, err.message)
+    socket.destroy()
+  }
+}
+
+server.on('upgrade', (req, socket) => {
+  if (!req.url) {
     socket.destroy()
     return
   }
 
-  // 仅代理 /v1 开头的 WebSocket 请求
-  if (req.url.startsWith('/v1/') || req.url === '/v1') {
-    try {
-      const targetUrl = new URL(req.url, BACKEND_URL)
-      const targetHost = targetUrl.hostname
-      const isHttps = targetUrl.protocol === 'https:'
-      const requester = isHttps ? https : http
-      const targetPort = targetUrl.port || (isHttps ? 443 : 80)
-      const targetPath = targetUrl.pathname + targetUrl.search
-
-      console.log(`[WS代理] 转发 WebSocket 升级请求: ${req.url} -> ${targetHost}:${targetPort}${targetPath}`)
-
-      const proxyReq = requester.request({
-        hostname: targetHost,
-        port: parseInt(targetPort, 10),
-        path: targetPath,
-        method: 'GET',
-        headers: {
-          ...req.headers,
-          host: targetUrl.host
-        }
-      })
-
-      proxyReq.on('upgrade', (proxyRes, proxySocket, proxyHead) => {
-        let responseHeaders = `HTTP/1.1 101 Switching Protocols\r\n`
-        for (const [key, value] of Object.entries(proxyRes.headers)) {
-          if (Array.isArray(value)) {
-            for (const v of value) {
-              responseHeaders += `${key}: ${v}\r\n`
-            }
-          } else if (value !== undefined) {
-            responseHeaders += `${key}: ${value}\r\n`
-          }
-        }
-        responseHeaders += `\r\n`
-
-        socket.write(responseHeaders)
-        if (proxyHead && proxyHead.length > 0) {
-          socket.write(proxyHead)
-        }
-
-        proxySocket.pipe(socket)
-        socket.pipe(proxySocket)
-
-        proxySocket.on('error', (err) => {
-          console.error('[WS代理] 后端 socket 错误:', err.message)
-          socket.destroy()
-        })
-        socket.on('error', (err) => {
-          console.error('[WS代理] 客户端 socket 错误:', err.message)
-          proxySocket.destroy()
-        })
-      })
-
-      proxyReq.on('error', (err) => {
-        console.error('[WS代理] 连接后端 WebSocket 失败:', err.message)
-        socket.destroy()
-      })
-
-      proxyReq.end()
-    } catch (err) {
-      console.error('[WS代理] 解析 WebSocket URL 失败:', err.message)
-      socket.destroy()
-    }
-  } else {
-    socket.destroy()
+  // 代理 /v1 开头的平台后端 WebSocket 请求
+  if (BACKEND_URL && (req.url.startsWith('/v1/') || req.url === '/v1')) {
+    proxyWsUpgrade(req, socket, BACKEND_URL, req.url, 'WS代理')
+    return
   }
+
+  // 代理 /livekit 开头的 LiveKit 信令 WebSocket 请求（配置 LIVEKIT_URL 后生效）
+  if (LIVEKIT_URL && (req.url.startsWith('/livekit/') || req.url === '/livekit')) {
+    const strippedPath = req.url.replace(/^\/livekit(?=\/|$)/, '') || '/'
+    proxyWsUpgrade(req, socket, LIVEKIT_URL, strippedPath, 'LiveKit WS代理')
+    return
+  }
+
+  socket.destroy()
 })
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`✅ 生产服务器已启动: http://0.0.0.0:${PORT}`)
+  const protocol = isHttpsEnabled ? 'https' : 'http'
+  console.log(`✅ 生产服务器已启动: ${protocol}://0.0.0.0:${PORT}`)
+  if (isHttpsEnabled) {
+    console.log(`   HTTPS 证书已加载: ${SSL_CERT}`)
+  }
   console.log(`   静态文件目录: ${DIST_DIR}`)
   console.log(`   动态机器人代理: 已启用 (robot_ip 参数路由)`)
   console.log(`   WebSocket 代理: 已启用 (/v1 -> ${BACKEND_URL})`)
+  if (LIVEKIT_URL) {
+    console.log(`   LiveKit 代理: 已启用 (/livekit -> ${LIVEKIT_URL})`)
+  }
 })

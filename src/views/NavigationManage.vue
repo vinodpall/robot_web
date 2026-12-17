@@ -1778,6 +1778,7 @@
 import { ref, onMounted, onActivated, onDeactivated, onUnmounted, nextTick, watch, computed, shallowRef } from 'vue'
 import AMapLoader from '@amap/amap-jsapi-loader'
 import { usePointCloudRenderer } from '../composables/usePointCloudRenderer'
+import { resolveEffectiveGnssOrigin } from '../utils/insOrigin'
 import ThreePointCloudPreview from '../components/ThreePointCloudPreview.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import SuccessMessage from '@/components/SuccessMessage.vue'
@@ -5977,7 +5978,12 @@ const overlayNavTrackTrajectory = async (trackName: string) => {
       navRobotTaskpointMarkers.value = []
       
       const AMap = navAmapApiRef
-      const gnssOrigin = await loadGnssOrigin(selectedNavMap.value)
+      const currentRobotId = deviceStore.selectedRobotId || localStorage.getItem('selected_robot_id') || ''
+      const gnssOrigin = await resolveEffectiveGnssOrigin(selectedNavMap.value, currentRobotId, {
+        isInsRunning: robotStore.cmdStatus?.ins === 1 || robotStore.isInsRunning,
+        isTracking: robotStore.cmdStatus?.track === 1 || robotStore.isTracking,
+        loadMapGnssOrigin: loadGnssOrigin
+      })
       
       // 转换轨迹点
       const mapPath: [number, number][] = []
@@ -6469,11 +6475,14 @@ const initNavAMap = () => {
         console.warn('Set LabelsLayer zIndex failed:', err)
       }
       updateNavRobotMapMarker(true)
-      if (selectedNavMap.value) {
-        loadGnssOrigin(selectedNavMap.value).then(gnssOrigin => {
-          updateNavOriginMapMarker(gnssOrigin)
-        })
-      }
+      const currentRobotId = deviceStore.selectedRobotId || localStorage.getItem('selected_robot_id') || ''
+      resolveEffectiveGnssOrigin(selectedNavMap.value, currentRobotId, {
+        isInsRunning: robotStore.cmdStatus?.ins === 1 || robotStore.isInsRunning,
+        isTracking: robotStore.cmdStatus?.track === 1 || robotStore.isTracking,
+        loadMapGnssOrigin: loadGnssOrigin
+      }).then(gnssOrigin => {
+        updateNavOriginMapMarker(gnssOrigin)
+      })
 
       if (robotStore.isTracking) {
         const runningTrackName = normalizeTrackName(
@@ -6514,8 +6523,8 @@ const updateNavRobotMapMarker = (shouldCenter = false) => {
   const gcj = transformWGS84ToGCJ02(wgsLng, wgsLat)
   const AMap = navAmapApiRef
 
-  const theta = robotStore.pose?.theta
-  const angle = typeof theta === 'number' && Number.isFinite(theta) ? theta * (180 / Math.PI) : 0
+  // 卫星图旋转角度（正北=0°，顺时针为正，统一兼容 INS 与常规导航模式）
+  const angle = Number.isFinite(robotStore.mapHeadingAngle) ? robotStore.mapHeadingAngle : 0
   const labelText = selectedVehicleType.value === 'four_wheel' ? '无人车' : '机器狗'
 
   if (!navRobotMarker) {
@@ -6524,10 +6533,10 @@ const updateNavRobotMapMarker = (shouldCenter = false) => {
       title: labelText,
       content: `
         <div class="robot-location-indicator">
-          <svg width="36" height="36" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg" style="transform: rotate(${angle}deg); transform-origin: center; display: block;">
-            <path d="M18 5L12 14H24Z" fill="#00a0e9"/>
-            <circle cx="18" cy="18" r="9.5" fill="#ffffff" stroke="rgba(0,0,0,0.1)" stroke-width="0.5"/>
-            <circle cx="18" cy="18" r="7.5" fill="#00a0e9"/>
+          <svg width="40" height="40" viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg" style="transform: rotate(${angle}deg); transform-origin: center; display: block; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.25));">
+            <path d="M20 5L14 14H26Z" fill="#00a0e9"/>
+            <circle cx="20" cy="20" r="9.5" fill="#ffffff"/>
+            <circle cx="20" cy="20" r="7.5" fill="#00a0e9"/>
           </svg>
           <div class="robot-location-label">${labelText}</div>
         </div>
@@ -6542,10 +6551,10 @@ const updateNavRobotMapMarker = (shouldCenter = false) => {
     navRobotMarker.setAngle(0)
     navRobotMarker.setContent(`
       <div class="robot-location-indicator">
-        <svg width="36" height="36" viewBox="0 0 36 36" xmlns="http://www.w3.org/2000/svg" style="transform: rotate(${angle}deg); transform-origin: center; display: block;">
-          <path d="M18 5L12 14H24Z" fill="#00a0e9"/>
-          <circle cx="18" cy="18" r="9.5" fill="#ffffff" stroke="rgba(0,0,0,0.1)" stroke-width="0.5"/>
-          <circle cx="18" cy="18" r="7.5" fill="#00a0e9"/>
+        <svg width="40" height="40" viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg" style="transform: rotate(${angle}deg); transform-origin: center; display: block; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.25));">
+          <path d="M20 5L14 14H26Z" fill="#00a0e9"/>
+          <circle cx="20" cy="20" r="9.5" fill="#ffffff"/>
+          <circle cx="20" cy="20" r="7.5" fill="#00a0e9"/>
         </svg>
         <div class="robot-location-label">${labelText}</div>
       </div>
@@ -7487,11 +7496,35 @@ watch(() => robotStore.pose, () => {
   }
 }, { deep: true })
 
-watch(() => robotStore.gpsMessage, () => {
+watch([() => robotStore.gpsMessage, () => robotStore.mapHeadingAngle], () => {
   if (navViewType.value === 'map') {
     updateNavRobotMapMarker(false)
   }
 }, { deep: true })
+
+watch([() => robotStore.cmdStatus?.ins, () => robotStore.insOriginCoordinates], () => {
+  if (navViewType.value === 'map' && navAmapInstance) {
+    const currentRobotId = deviceStore.selectedRobotId || localStorage.getItem('selected_robot_id') || ''
+    resolveEffectiveGnssOrigin(selectedNavMap.value, currentRobotId, {
+      isInsRunning: robotStore.cmdStatus?.ins === 1 || robotStore.isInsRunning,
+      isTracking: robotStore.cmdStatus?.track === 1 || robotStore.isTracking,
+      loadMapGnssOrigin: loadGnssOrigin
+    }).then(gnssOrigin => {
+      updateNavOriginMapMarker(gnssOrigin)
+    })
+    if (robotStore.isTracking) {
+      const runningTrackName = normalizeTrackName(
+        robotStore.cmdStatus?.track_info?.track_name
+        || activeNavOverlayTrackName.value
+        || ''
+      )
+      if (runningTrackName) {
+        lastNavTrackOverlayKey.value = ''
+        overlayNavTrackTrajectory(runningTrackName)
+      }
+    }
+  }
+})
 
 // 监听实时 2D 点云数据变化，重新绘制导航页的栅格图
 watch(
@@ -14290,8 +14323,8 @@ select.recording-input option {
   justify-content: center;
   align-items: center;
   position: relative;
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   pointer-events: none;
 }
 :deep(.robot-location-label) {

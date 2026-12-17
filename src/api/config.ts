@@ -186,10 +186,11 @@ export class ApiClient {
     }
 
     // DELETE请求
-    async delete<T>(endpoint: string, data?: any): Promise<T> {
+    async delete<T>(endpoint: string, data?: any, options?: RequestInit & { responseType?: 'blob', baseURL?: string }): Promise<T> {
         return this.request<T>(endpoint, {
             method: 'DELETE',
-            body: data ? JSON.stringify(data) : undefined
+            body: data ? JSON.stringify(data) : undefined,
+            ...options
         })
     }
 }

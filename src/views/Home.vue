@@ -23,9 +23,15 @@
             >
               您的浏览器不支持视频播放
             </video>
-            <!-- 全屏模式左侧云台操控面板 -->
+            <!-- 全屏模式左侧无人车遥操作工作台（位于云台卡片上方，默认隐藏，点击右侧图标开启） -->
+            <TeleopConsole
+              v-if="currentFullscreenPanel === 'visible' && selectedVehicleType === 'four_wheel' && showFullscreenTeleopPanel"
+              :keyboard-enabled="currentFullscreenPanel === 'visible' && showFullscreenTeleopPanel"
+              @command="handleTeleopCommand"
+            />
+            <!-- 全屏模式左侧云台操控面板（默认隐藏，点击右侧图标开启） -->
             <div
-              v-if="currentFullscreenPanel === 'visible'"
+              v-if="currentFullscreenPanel === 'visible' && showFullscreenPtzPanel"
               class="fullscreen-ptz-panel"
               :class="{ 'is-dragging': isPtzDragging }"
               :style="ptzPanelPos ? { left: ptzPanelPos.x + 'px', top: ptzPanelPos.y + 'px', bottom: 'auto', transform: 'translateZ(0)' } : { transform: 'translateZ(0)' }"
@@ -102,6 +108,38 @@
                   </div>
                 </div>
               </div>
+            </div>
+
+            <!-- 全屏模式右侧中间控制面板切换图标 -->
+            <div v-if="currentFullscreenPanel === 'visible'" class="fullscreen-side-dock" @click.stop>
+              <button
+                type="button"
+                class="fullscreen-dock-btn"
+                :class="{ active: showFullscreenPtzPanel }"
+                title="云台控制"
+                @click.stop="toggleFullscreenPtzPanel"
+              >
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                  <circle cx="12" cy="13" r="4" />
+                </svg>
+              </button>
+              <button
+                v-if="selectedVehicleType === 'four_wheel'"
+                type="button"
+                class="fullscreen-dock-btn"
+                :class="{ active: showFullscreenTeleopPanel }"
+                title="无人车遥操作"
+                @click.stop="toggleFullscreenTeleopPanel"
+              >
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="6" r="3.2" />
+                  <line x1="12" y1="9.2" x2="12" y2="15" />
+                  <path d="M8.5 15a3.5 2 0 0 1 7 0" />
+                  <rect x="4" y="15" width="16" height="5" rx="2" />
+                  <line x1="7.5" y1="17.5" x2="9.5" y2="17.5" />
+                </svg>
+              </button>
             </div>
 
             <!-- 算法画框 Overlay -->
@@ -302,9 +340,15 @@
             >
               您的浏览器不支持视频播放
             </video>
-            <!-- 全屏模式左侧云台操控面板 -->
+            <!-- 全屏模式左侧无人车遥操作工作台（位于云台卡片上方，默认隐藏，点击右侧图标开启） -->
+            <TeleopConsole
+              v-if="currentFullscreenPanel === 'infrared' && selectedVehicleType === 'four_wheel' && showFullscreenTeleopPanel"
+              :keyboard-enabled="currentFullscreenPanel === 'infrared' && showFullscreenTeleopPanel"
+              @command="handleTeleopCommand"
+            />
+            <!-- 全屏模式左侧云台操控面板（默认隐藏，点击右侧图标开启） -->
             <div
-              v-if="currentFullscreenPanel === 'infrared'"
+              v-if="currentFullscreenPanel === 'infrared' && showFullscreenPtzPanel"
               class="fullscreen-ptz-panel"
               :class="{ 'is-dragging': isPtzDragging }"
               :style="ptzPanelPos ? { left: ptzPanelPos.x + 'px', top: ptzPanelPos.y + 'px', bottom: 'auto', transform: 'translateZ(0)' } : { transform: 'translateZ(0)' }"
@@ -381,6 +425,38 @@
                   </div>
                 </div>
               </div>
+            </div>
+
+            <!-- 全屏模式右侧中间控制面板切换图标 -->
+            <div v-if="currentFullscreenPanel === 'infrared'" class="fullscreen-side-dock" @click.stop>
+              <button
+                type="button"
+                class="fullscreen-dock-btn"
+                :class="{ active: showFullscreenPtzPanel }"
+                title="云台控制"
+                @click.stop="toggleFullscreenPtzPanel"
+              >
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                  <circle cx="12" cy="13" r="4" />
+                </svg>
+              </button>
+              <button
+                v-if="selectedVehicleType === 'four_wheel'"
+                type="button"
+                class="fullscreen-dock-btn"
+                :class="{ active: showFullscreenTeleopPanel }"
+                title="无人车遥操作"
+                @click.stop="toggleFullscreenTeleopPanel"
+              >
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="6" r="3.2" />
+                  <line x1="12" y1="9.2" x2="12" y2="15" />
+                  <path d="M8.5 15a3.5 2 0 0 1 7 0" />
+                  <rect x="4" y="15" width="16" height="5" rx="2" />
+                  <line x1="7.5" y1="17.5" x2="9.5" y2="17.5" />
+                </svg>
+              </button>
             </div>
 
             <!-- 红外算法画框 Overlay -->
@@ -893,7 +969,26 @@
       <div class="right-on1 drone-status-card">
         <div class="cardTitle">
           <img src="@/assets/source_data/bg_data/card_logo.png" alt="card logo" />
-          {{ selectedVehicleType === 'four_wheel' ? '无人车状态' : '机器狗状态' }}
+          <span>{{ selectedVehicleType === 'four_wheel' ? '无人车状态' : '机器狗状态' }}</span>
+          <button
+            v-if="selectedVehicleType === 'four_wheel'"
+            type="button"
+            class="status-card-mic-btn"
+            :class="{
+              'is-connecting': voiceIntercom.isConnecting.value,
+              'is-active': voiceIntercom.isActive.value
+            }"
+            :title="micButtonTitle"
+            v-permission-click-dialog="'main-robotcontrol'"
+            @click.stop="toggleMic"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+              <line x1="12" y1="19" x2="12" y2="22" />
+              <line x1="8" y1="22" x2="16" y2="22" />
+            </svg>
+          </button>
         </div>
         <div class="drone-card-body">
           <div class="on1-bottom">
@@ -1828,6 +1923,24 @@
     </div>
 
     <!-- 自定义成功/错误提示 -->
+    <!-- 语音对讲自签名证书信任引导弹窗 -->
+    <div v-if="voiceCertDialog.visible" class="confirm-dialog-mask" @click="closeVoiceCertDialog">
+      <div class="confirm-dialog" @click.stop>
+        <div class="confirm-dialog-header">
+          <span>信任语音证书</span>
+        </div>
+        <div class="confirm-dialog-body">
+          <p style="margin: 0;">
+            首次使用需信任语音证书，请在新窗口点击“高级 → 继续前往”，完成后关闭窗口重试。
+          </p>
+        </div>
+        <div class="confirm-dialog-actions">
+          <button type="button" class="confirm-btn confirm-btn-cancel" @click="closeVoiceCertDialog">取消</button>
+          <button type="button" class="confirm-btn confirm-btn-ok" @click="openVoiceCertTrustPage">前往信任</button>
+        </div>
+      </div>
+    </div>
+
     <SuccessMessage :show="successToast.show" :message="successToast.message" @close="successToast.show = false" />
     <ErrorMessage :show="errorToast.show" :message="errorToast.message" @close="errorToast.show = false" />
 
@@ -2166,12 +2279,15 @@ import SuccessMessage from '../components/SuccessMessage.vue'
 import ErrorMessage from '../components/ErrorMessage.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import ThreePointCloudPreview from '../components/ThreePointCloudPreview.vue'
+import TeleopConsole from '../components/TeleopConsole.vue'
+import type { TeleopCommandPayload } from '../components/TeleopConsole.vue'
 import type { NormalizationParams, PointCloudPoint } from '../composables/usePointCloudRenderer'
 import { load3MF } from '../utils/threemfParser'
 import type { MeshData } from '../utils/threemfParser'
 import { getRobotMapCacheKeys, getRobotContextCacheKeys } from '../utils/robotBootstrap'
 import { resolveEffectiveGnssOrigin } from '../utils/insOrigin'
 import { useDeviceStatus } from '../composables/useDeviceStatus'
+import { useVoiceIntercom } from '../composables/useVoiceIntercom'
 import { config, getCurrentEnvironment } from '../config/environment'
 import { translateVisionLabel } from '../config/visionLabelMap'
 import { useDeviceStore } from '../stores/device'
@@ -2472,17 +2588,31 @@ watch(() => robotStore.cmdStatus?.track, (val) => {
   }
 })
 
-// 当 INS 状态或 INS 原点更新，且处于循迹中时，重新应用卫星图轨迹与任务点坐标转换
+// 当 INS 状态或 INS 原点更新时，刷新卫星图原点；仅在循迹中时重新应用轨迹与任务点
 watch(
   [() => robotStore.cmdStatus?.ins, () => robotStore.insOriginCoordinates],
   () => {
-    if (robotStore.cmdStatus?.track === 1) {
+    const currentRobotId = deviceStore.selectedRobotId || localStorage.getItem('selected_robot_id') || ''
+    if (amapInstance) {
+      resolveEffectiveGnssOrigin(selectedMap.value, currentRobotId, {
+        isInsRunning: robotStore.cmdStatus?.ins === 1 || robotStore.isInsRunning,
+        isTracking: robotStore.cmdStatus?.track === 1 || robotStore.isTracking,
+        loadMapGnssOrigin: loadGnssOrigin
+      }).then(gnssOrigin => {
+        updateOriginMapMarker(gnssOrigin)
+      })
+    }
+    if (robotStore.cmdStatus?.track === 1 || robotStore.isTracking) {
       const trackNameFromStatus = normalizeTrackName(robotStore.cmdStatus?.track_info?.track_name || '')
       const trackName = trackNameFromStatus || activeOverlayTrackName.value || normalizeTrackName(selectedTrack.value)
       if (trackName) {
         lastTrackOverlayKey.value = ''
+        lastTrackOverlayTaskPointCount.value = 0
+        trackOverlayInFlightKey.value = ''
         overlayTrackTrajectory(trackName)
       }
+    } else {
+      clearRobotTrajectoryOnMap()
     }
   }
 )
@@ -2596,13 +2726,91 @@ watch(() => robotStore.isTracking, async (tracking) => {
   }
 })
 
-// 麦克风开关状态
-const isMicOn = ref(false)
+// 语音对讲证书信任引导弹窗
+const voiceCertDialog = ref({
+  visible: false,
+  url: ''
+})
 
-// 切换麦克风状态
-const toggleMic = () => {
-  isMicOn.value = !isMicOn.value
+const closeVoiceCertDialog = () => {
+  voiceCertDialog.value.visible = false
 }
+
+const openVoiceCertTrustPage = () => {
+  const targetUrl = voiceCertDialog.value.url
+  voiceCertDialog.value.visible = false
+  if (targetUrl) {
+    const width = 560
+    const height = 460
+    const left = Math.max(0, Math.round((window.screen.width - width) / 2))
+    const top = Math.max(0, Math.round((window.screen.height - height) / 2))
+    window.open(
+      targetUrl,
+      'voice_cert_trust',
+      `width=${width},height=${height},left=${left},top=${top},noopener`
+    )
+  }
+}
+
+// 语音对讲（基于 LiveKit + 后端 /v1/robots/{robot_id}/voice/* 会话协议）
+const voiceIntercom = useVoiceIntercom({
+  onError: (msg) => showError(msg),
+  onInfo: (msg) => showSuccess(msg, 2000),
+  onCertTrustRequired: (trustUrl) => {
+    voiceCertDialog.value = {
+      visible: true,
+      url: trustUrl
+    }
+  }
+})
+
+const isMicOn = computed(() => voiceIntercom.isOpen.value)
+
+const micButtonTitle = computed(() => {
+  if (voiceIntercom.phase.value === 'active') return '语音对讲中（点击关闭）'
+  if (voiceIntercom.phase.value === 'connecting') return '正在连接语音对讲（点击取消）'
+  if (voiceIntercom.phase.value === 'reconnecting') return '语音对讲重连中（点击关闭）'
+  return '开启语音对讲'
+})
+
+// 切换语音对讲状态
+const toggleMic = async () => {
+  const robotId = String(deviceStore.selectedRobotId || '').trim()
+  if (!robotId) {
+    showError('请先选择机器人')
+    return
+  }
+  await voiceIntercom.toggle(robotId)
+}
+
+// 切换机器人时自动挂断旧车语音对讲
+watch(() => deviceStore.selectedRobotId, (newId, oldId) => {
+  if (oldId && newId !== oldId && voiceIntercom.isOpen.value) {
+    void voiceIntercom.stop({ silent: true })
+  }
+})
+
+// 页面关闭/离开时自动释放麦克风并通知后端挂断
+const handleVoiceBeforeUnload = () => {
+  voiceIntercom.stopOnPageUnload()
+}
+
+onMounted(() => {
+  window.addEventListener('beforeunload', handleVoiceBeforeUnload)
+})
+
+onDeactivated(() => {
+  if (voiceIntercom.isOpen.value) {
+    void voiceIntercom.stop({ silent: true })
+  }
+})
+
+onUnmounted(() => {
+  window.removeEventListener('beforeunload', handleVoiceBeforeUnload)
+  if (voiceIntercom.isOpen.value) {
+    void voiceIntercom.stop({ silent: true })
+  }
+})
 
 // 大图显示相关状态
 const showBigImage = ref(false)
@@ -3498,26 +3706,22 @@ const overlayTrackTrajectory = async (trackName: string) => {
         }
       })
       
-      // 画轨迹线（参考导航路线风格）
+      // 画轨迹线（与导航页样式统一）
       if (mapPath.length > 1) {
         robotTrajectoryPolyline.value = new AMap.Polyline({
           path: mapPath,
-          strokeColor: '#30b85b', // 导航路线高亮绿
-          strokeWeight: 8,
-          strokeOpacity: 0.95,
+          strokeColor: '#39b54a', // 亮绿色
+          strokeWeight: 4,
+          strokeOpacity: 0.85,
           strokeStyle: 'solid',
           lineJoin: 'round',
-          lineCap: 'round',
-          isOutline: true,
-          outlineColor: '#135336', // 深绿质感描边
-          borderWeight: 2,
           showDir: true,
           zIndex: 105 // 确保折线层级低于底图的文字标注图层 (115)
         })
         amapInstance.add(robotTrajectoryPolyline.value)
       }
       
-      // 画任务点 Marker
+      // 画任务点 Marker（与导航页样式统一）
       const markers: any[] = []
       taskPointsData.forEach((p, index) => {
         const gps = convertLocalToGps(p.x, p.y, gnssOrigin)
@@ -3529,8 +3733,8 @@ const overlayTrackTrajectory = async (trackName: string) => {
             anchor: 'center',
             content: `
               <div class="robot-map-taskpoint" title="${p.name}">
+                <div class="taskpoint-dot">${index + 1}</div>
                 <div class="taskpoint-label">${p.name}</div>
-                <div class="taskpoint-dot"></div>
               </div>
             `
           })
@@ -5307,24 +5511,31 @@ const setMapType = (type: 'standard' | '3d' | 'satellite') => {
   currentMapType.value = type
   applyMapType()
   
-  // 切换图层后重新加载原点、车辆定位和循迹路线，避免其在图层切换后被覆盖或清除
+  // 切换图层后重新加载原点、车辆定位；仅在循迹中时重新加载循迹路线
   updateRobotMapMarker(false)
-  if (selectedMap.value) {
-    loadGnssOrigin(selectedMap.value).then(gnssOrigin => {
-      updateOriginMapMarker(gnssOrigin)
-    })
-  }
-  const runningTrackName = normalizeTrackName(
-    robotStore.cmdStatus?.track_info?.track_name
-    || activeOverlayTrackName.value
-    || selectedTrack.value
-    || ''
-  )
-  if (runningTrackName) {
-    lastTrackOverlayKey.value = ''
-    lastTrackOverlayTaskPointCount.value = 0
-    trackOverlayInFlightKey.value = ''
-    overlayTrackTrajectory(runningTrackName)
+  const currentRobotId = deviceStore.selectedRobotId || localStorage.getItem('selected_robot_id') || ''
+  resolveEffectiveGnssOrigin(selectedMap.value, currentRobotId, {
+    isInsRunning: robotStore.cmdStatus?.ins === 1 || robotStore.isInsRunning,
+    isTracking: robotStore.cmdStatus?.track === 1 || robotStore.isTracking,
+    loadMapGnssOrigin: loadGnssOrigin
+  }).then(gnssOrigin => {
+    updateOriginMapMarker(gnssOrigin)
+  })
+  if (robotStore.isTracking) {
+    const runningTrackName = normalizeTrackName(
+      robotStore.cmdStatus?.track_info?.track_name
+      || activeOverlayTrackName.value
+      || selectedTrack.value
+      || ''
+    )
+    if (runningTrackName) {
+      lastTrackOverlayKey.value = ''
+      lastTrackOverlayTaskPointCount.value = 0
+      trackOverlayInFlightKey.value = ''
+      overlayTrackTrajectory(runningTrackName)
+    }
+  } else {
+    clearRobotTrajectoryOnMap()
   }
   
   showLayerMenu.value = false
@@ -5778,51 +5989,26 @@ const updateRobotMapMarker = (shouldCenter = false) => {
   const gcj = transformWGS84ToGCJ02(wgsLng, wgsLat)
   const AMap = amapApiRef
 
-  // 机器人朝向角度 (仅在开启 INS 模式时，才使用 GPS 数据中的 heading 航向角；未开启 INS 时使用 SLAM pose.theta)
-  const isInsEnabled = robotStore.cmdStatus?.ins === 1
-  let headingRad: number | null = null
-  if (isInsEnabled) {
-    const gpsHeading = gps?.heading
-    if (gpsHeading !== undefined && gpsHeading !== null && gpsHeading !== '') {
-      const h = Number(gpsHeading)
-      if (Number.isFinite(h)) {
-        headingRad = h
-      }
-    }
-  }
-  const theta = headingRad !== null ? headingRad : (robotStore.pose?.theta ?? robotStore.effectiveTheta)
-  const angle = typeof theta === 'number' && Number.isFinite(theta) ? theta * (180 / Math.PI) : 0
+  // 卫星图旋转角度（正北=0°，顺时针为正，已由 robotStore.mapHeadingAngle 统一兼容 INS 与常规导航模式）
+  const angle = Number.isFinite(robotStore.mapHeadingAngle) ? robotStore.mapHeadingAngle : 0
 
   const labelText = selectedVehicleType.value === 'four_wheel' ? '无人车' : '机器狗'
+  const markerContent = `
+    <div class="robot-location-indicator">
+      <svg width="40" height="40" viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg" style="transform: rotate(${angle}deg); transform-origin: center; display: block; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.25));">
+        <path d="M20 5L14 14H26Z" fill="#00a0e9"/>
+        <circle cx="20" cy="20" r="9.5" fill="#ffffff"/>
+        <circle cx="20" cy="20" r="7.5" fill="#00a0e9"/>
+      </svg>
+      <div class="robot-location-label">${labelText}</div>
+    </div>
+  `
 
   if (!robotMarker) {
     robotMarker = new AMap.Marker({
       position: [gcj.longitude, gcj.latitude],
       title: labelText,
-      content: `
-        <div class="robot-location-indicator">
-          <svg class="robot-nav-arrow" width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" style="transform: rotate(${angle}deg); transform-origin: center; display: block;">
-            <defs>
-              <linearGradient id="robotNavArrowLeft" x1="6" y1="20" x2="20" y2="20" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#ff77ed"/>
-                <stop offset="100%" stop-color="#e024c3"/>
-              </linearGradient>
-              <linearGradient id="robotNavArrowRight" x1="20" y1="20" x2="34" y2="20" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#c026d3"/>
-                <stop offset="100%" stop-color="#86198f"/>
-              </linearGradient>
-              <filter id="robotNavShadow" x="-20%" y="-20%" width="140%" height="140%">
-                <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#000000" flood-opacity="0.5"/>
-              </filter>
-            </defs>
-            <path d="M20 4L7 35L20 27L33 35L20 4Z" fill="#c026d3" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" filter="url(#robotNavShadow)"/>
-            <path d="M20 4L7 35L20 27Z" fill="url(#robotNavArrowLeft)"/>
-            <path d="M20 4L20 27L33 35Z" fill="url(#robotNavArrowRight)"/>
-            <path d="M20 5L20 26.5" stroke="rgba(255,255,255,0.7)" stroke-width="1.2" stroke-linecap="round"/>
-          </svg>
-          <div class="robot-location-label">${labelText}</div>
-        </div>
-      `,
+      content: markerContent,
       autoRotation: false,
       anchor: 'center',
       offset: new AMap.Pixel(0, 0)
@@ -5831,30 +6017,7 @@ const updateRobotMapMarker = (shouldCenter = false) => {
   } else {
     robotMarker.setPosition([gcj.longitude, gcj.latitude])
     robotMarker.setAngle(0) // 不使用 AMap 的 Marker 旋转，使文字保持水平
-    robotMarker.setContent(`
-      <div class="robot-location-indicator">
-        <svg class="robot-nav-arrow" width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" style="transform: rotate(${angle}deg); transform-origin: center; display: block;">
-          <defs>
-            <linearGradient id="robotNavArrowLeft" x1="6" y1="20" x2="20" y2="20" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#ff77ed"/>
-                <stop offset="100%" stop-color="#e024c3"/>
-              </linearGradient>
-              <linearGradient id="robotNavArrowRight" x1="20" y1="20" x2="34" y2="20" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#c026d3"/>
-                <stop offset="100%" stop-color="#86198f"/>
-              </linearGradient>
-            <filter id="robotNavShadow" x="-20%" y="-20%" width="140%" height="140%">
-              <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#000000" flood-opacity="0.5"/>
-            </filter>
-          </defs>
-          <path d="M20 4L7 35L20 27L33 35L20 4Z" fill="#c026d3" stroke="#ffffff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" filter="url(#robotNavShadow)"/>
-          <path d="M20 4L7 35L20 27Z" fill="url(#robotNavArrowLeft)"/>
-          <path d="M20 4L20 27L33 35Z" fill="url(#robotNavArrowRight)"/>
-          <path d="M20 5L20 26.5" stroke="rgba(255,255,255,0.7)" stroke-width="1.2" stroke-linecap="round"/>
-        </svg>
-        <div class="robot-location-label">${labelText}</div>
-      </div>
-    `)
+    robotMarker.setContent(markerContent)
   }
 
   if (shouldCenter) {
@@ -8465,9 +8628,25 @@ const handleToggleVideoStream = async (panel: 'visible' | 'infrared') => {
 }
 
 const currentFullscreenPanel = ref<'visible' | 'infrared' | null>(null)
+const showFullscreenPtzPanel = ref(false)
+const showFullscreenTeleopPanel = ref(false)
+
+const toggleFullscreenPtzPanel = () => {
+  showFullscreenPtzPanel.value = !showFullscreenPtzPanel.value
+  if (!showFullscreenPtzPanel.value) {
+    showPtzSpeedMenu.value = false
+  }
+}
+
+const toggleFullscreenTeleopPanel = () => {
+  showFullscreenTeleopPanel.value = !showFullscreenTeleopPanel.value
+}
 
 const updateFullscreenPanelState = () => {
   ptzPanelPos.value = null
+  showFullscreenPtzPanel.value = false
+  showFullscreenTeleopPanel.value = false
+  showPtzSpeedMenu.value = false
   const fsElem = document.fullscreenElement || (document as any).webkitFullscreenElement
   if (fsElem && visibleVideoWrapper.value && (fsElem === visibleVideoWrapper.value || visibleVideoWrapper.value.contains(fsElem))) {
     currentFullscreenPanel.value = 'visible'
@@ -8483,6 +8662,28 @@ const updateFullscreenPanelState = () => {
 if (typeof window !== 'undefined') {
   document.addEventListener('fullscreenchange', updateFullscreenPanelState)
   document.addEventListener('webkitfullscreenchange', updateFullscreenPanelState)
+}
+
+// 无人车遥操作指令回调：调用 POST /v1/navigation/{robot_id}/chassis_control
+let isChassisControlPending = false
+const handleTeleopCommand = async (payload: TeleopCommandPayload) => {
+  const robotId = deviceStore.selectedRobotId || ''
+  if (!robotId) return
+  const v = payload.msg.v
+  const w = payload.msg.w
+  const isStopCmd = v === 0 && w === 0
+
+  // 非停车指令若上一个请求尚未返回则跳过，防止网络抖动时积压；停车指令始终立即发送
+  if (!isStopCmd && isChassisControlPending) return
+
+  isChassisControlPending = true
+  try {
+    await navigationApi.chassisControl(robotId, { v, w })
+  } catch (error) {
+    console.error('无人车底盘遥操作指令发送失败:', error)
+  } finally {
+    isChassisControlPending = false
+  }
 }
 
 const toggleVideoPanelFullscreen = async (type: 'visible' | 'infrared') => {
@@ -11785,13 +11986,16 @@ const initAMap = () => {
       }
       updateMapMarkers(false)
       updateRobotMapMarker(true)
-      if (selectedMap.value) {
-        loadGnssOrigin(selectedMap.value).then(gnssOrigin => {
-          updateOriginMapMarker(gnssOrigin)
-        })
-      }
+      const currentRobotId = deviceStore.selectedRobotId || localStorage.getItem('selected_robot_id') || ''
+      resolveEffectiveGnssOrigin(selectedMap.value, currentRobotId, {
+        isInsRunning: robotStore.cmdStatus?.ins === 1 || robotStore.isInsRunning,
+        isTracking: robotStore.cmdStatus?.track === 1 || robotStore.isTracking,
+        loadMapGnssOrigin: loadGnssOrigin
+      }).then(gnssOrigin => {
+        updateOriginMapMarker(gnssOrigin)
+      })
 
-      // 如果当前正在循迹，在地图完成初始化后立即绘制轨迹和任务点
+      // 仅在当前处于循迹中时，绘制轨迹和任务点
       if (robotStore.isTracking) {
         const runningTrackName = normalizeTrackName(
           robotStore.cmdStatus?.track_info?.track_name
@@ -11805,6 +12009,8 @@ const initAMap = () => {
           trackOverlayInFlightKey.value = ''
           overlayTrackTrajectory(runningTrackName)
         }
+      } else {
+        clearRobotTrajectoryOnMap()
       }
 
       isInitialLoad.value = false
@@ -11826,23 +12032,30 @@ watch(showSatelliteMap, (newVal) => {
         updateMapMarkers(false)
         updateRobotMapMarker(true)
         
-        // 重新在 AMap 上加载原点和轨迹，避免切换视图后标记丢失
-        if (selectedMap.value) {
-          loadGnssOrigin(selectedMap.value).then(gnssOrigin => {
-            updateOriginMapMarker(gnssOrigin)
-          })
-        }
-        const runningTrackName = normalizeTrackName(
-          robotStore.cmdStatus?.track_info?.track_name
-          || activeOverlayTrackName.value
-          || selectedTrack.value
-          || ''
-        )
-        if (runningTrackName) {
-          lastTrackOverlayKey.value = ''
-          lastTrackOverlayTaskPointCount.value = 0
-          trackOverlayInFlightKey.value = ''
-          overlayTrackTrajectory(runningTrackName)
+        // 重新在 AMap 上加载原点；仅在循迹中时加载轨迹
+        const currentRobotId = deviceStore.selectedRobotId || localStorage.getItem('selected_robot_id') || ''
+        resolveEffectiveGnssOrigin(selectedMap.value, currentRobotId, {
+          isInsRunning: robotStore.cmdStatus?.ins === 1 || robotStore.isInsRunning,
+          isTracking: robotStore.cmdStatus?.track === 1 || robotStore.isTracking,
+          loadMapGnssOrigin: loadGnssOrigin
+        }).then(gnssOrigin => {
+          updateOriginMapMarker(gnssOrigin)
+        })
+        if (robotStore.isTracking) {
+          const runningTrackName = normalizeTrackName(
+            robotStore.cmdStatus?.track_info?.track_name
+            || activeOverlayTrackName.value
+            || selectedTrack.value
+            || ''
+          )
+          if (runningTrackName) {
+            lastTrackOverlayKey.value = ''
+            lastTrackOverlayTaskPointCount.value = 0
+            trackOverlayInFlightKey.value = ''
+            overlayTrackTrajectory(runningTrackName)
+          }
+        } else {
+          clearRobotTrajectoryOnMap()
         }
       }
     })
@@ -13495,38 +13708,26 @@ const handlePageShow = () => {
   border-color: #111111 !important;
 }
 
-/* 机器人地图定位标记样式 */
+/* 机器人地图定位标记样式（与导航页统一） */
 :deep(.robot-location-indicator) {
   display: flex;
   justify-content: center;
   align-items: center;
   position: relative;
-  width: 44px;
-  height: 44px;
-  pointer-events: none;
-}
-:deep(.robot-nav-arrow) {
   width: 40px;
   height: 40px;
-  transition: transform 0.15s ease-out;
+  pointer-events: none;
 }
 :deep(.robot-location-label) {
   position: absolute;
-  top: 42px;
+  top: 38px;
   left: 50%;
   transform: translateX(-50%);
-  color: #ffffff;
-  background: rgba(5, 15, 35, 0.48);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  border: 1.5px solid rgba(255, 150, 255, 0.75);
-  border-radius: 8px;
-  padding: 2px 8px;
-  font-size: 12px;
+  color: #00a0e9;
+  font-size: 13px;
   font-weight: bold;
   white-space: nowrap;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-  letter-spacing: 0.5px;
+  text-shadow: 0 0 3px #ffffff, 0 0 3px #ffffff;
 }
 
 /* 机器人地图原点样式 */
@@ -13549,41 +13750,36 @@ const handlePageShow = () => {
   text-shadow: 0 0 3px #ffffff, 0 0 3px #ffffff;
 }
 
-/* 机器人地图任务点样式（匹配点云图黄圈+金字黑底气泡风格） */
+/* 机器人地图任务点样式（与导航页统一） */
 :deep(.robot-map-taskpoint) {
   display: flex;
   flex-direction: column;
   align-items: center;
   position: relative;
-  cursor: pointer;
 }
 :deep(.robot-map-taskpoint) .taskpoint-dot {
-  width: 14px;
-  height: 14px;
-  background: #ffd21f;
-  border: 2.5px solid #ffffff;
+  width: 18px;
+  height: 18px;
+  background: #ff9500;
+  border: 2px solid #ffffff;
   border-radius: 50%;
-  box-shadow: 0 0 6px rgba(255, 210, 31, 0.6), 0 2px 6px rgba(0, 0, 0, 0.5);
-  flex-shrink: 0;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: bold;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
 }
 :deep(.robot-map-taskpoint) .taskpoint-label {
   position: absolute;
-  bottom: 18px;
-  left: 50%;
-  transform: translateX(-50%);
-  color: #FFD800;
-  background: rgba(5, 15, 35, 0.48);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  border: 1.5px solid rgba(255, 216, 0, 0.85);
-  border-radius: 6px;
-  padding: 2px 8px;
-  font-size: 12px;
+  top: 20px;
+  color: #ff9500;
+  font-size: 13px;
   font-weight: bold;
   white-space: nowrap;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  text-shadow: 0 0 3px #ffffff, 0 0 3px #ffffff;
   pointer-events: none;
-  letter-spacing: 0.5px;
 }
 
 /* 航线选择器样式 */
@@ -17742,6 +17938,61 @@ const handlePageShow = () => {
 }
 
 /* 麦克风图标样式 */
+.status-card-mic-btn {
+  margin-left: auto;
+  margin-right: 12px;
+  transform: translateY(3px);
+  width: 26px;
+  height: 26px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: rgba(210, 240, 255, 0.9);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+}
+
+.status-card-mic-btn:hover {
+  color: #00e1ff;
+  transform: translateY(3px) scale(1.1);
+  filter: drop-shadow(0 0 6px rgba(0, 225, 255, 0.6));
+}
+
+.status-card-mic-btn.is-connecting {
+  color: #00e1ff;
+  animation: micConnectingPulse 1.1s ease-in-out infinite;
+}
+
+.status-card-mic-btn.is-active {
+  color: #22c55e;
+  animation: micActiveGlow 1.6s ease-in-out infinite;
+}
+
+@keyframes micConnectingPulse {
+  0%, 100% {
+    opacity: 1;
+    filter: drop-shadow(0 0 4px rgba(0, 225, 255, 0.5));
+  }
+  50% {
+    opacity: 0.45;
+    filter: drop-shadow(0 0 10px rgba(0, 225, 255, 0.9));
+  }
+}
+
+@keyframes micActiveGlow {
+  0%, 100% {
+    filter: drop-shadow(0 0 5px rgba(34, 197, 94, 0.55));
+  }
+  50% {
+    filter: drop-shadow(0 0 12px rgba(34, 197, 94, 0.95));
+  }
+}
+
 .mic-icon {
   width: 26px;
   height: 26px;
@@ -18955,6 +19206,56 @@ const handlePageShow = () => {
   color: #00e1ff;
   box-shadow: 0 0 8px rgba(0, 225, 255, 0.4);
   font-weight: bold;
+}
+
+/* 全屏模式下右侧中间控制面板开关图标栏 */
+.fullscreen-side-dock {
+  position: absolute;
+  right: 20px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  pointer-events: auto;
+}
+
+.fullscreen-dock-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: rgba(12, 28, 48, 0.84);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(0, 225, 255, 0.3);
+  color: rgba(210, 240, 255, 0.88);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45), inset 0 0 8px rgba(0, 225, 255, 0.08);
+  transition: all 0.2s ease;
+}
+
+.fullscreen-dock-btn:hover {
+  background: rgba(18, 46, 78, 0.92);
+  border-color: rgba(0, 225, 255, 0.72);
+  color: #00e1ff;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.5), 0 0 12px rgba(0, 225, 255, 0.32);
+  transform: scale(1.05);
+}
+
+.fullscreen-dock-btn.active {
+  background: rgba(0, 225, 255, 0.24);
+  border-color: #00e1ff;
+  color: #ffffff;
+  box-shadow: 0 0 16px rgba(0, 225, 255, 0.48), inset 0 0 10px rgba(0, 225, 255, 0.25);
+}
+
+.fullscreen-dock-btn:active {
+  transform: scale(0.95);
 }
 
 /* 全屏模式下左侧 PTZ 云台控制面板 */

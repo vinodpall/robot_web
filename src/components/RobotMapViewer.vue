@@ -775,15 +775,11 @@ const overlayTrackTrajectory = async (trackName: string, taskPointName?: string)
       if (mapPath.length > 1) {
         trajectoryPolyline = new AMap.Polyline({
           path: mapPath,
-          strokeColor: '#30b85b',
-          strokeWeight: 8,
-          strokeOpacity: 0.95,
+          strokeColor: '#39b54a',
+          strokeWeight: 4,
+          strokeOpacity: 0.85,
           strokeStyle: 'solid',
           lineJoin: 'round',
-          lineCap: 'round',
-          isOutline: true,
-          outlineColor: '#135336',
-          borderWeight: 2,
           showDir: true,
           zIndex: 105
         })
@@ -791,7 +787,7 @@ const overlayTrackTrajectory = async (trackName: string, taskPointName?: string)
       }
 
       const markers: any[] = []
-      taskPointsData.forEach((p) => {
+      taskPointsData.forEach((p, index) => {
         const gps = convertLocalToGps(p.x, p.y, gnssOrigin)
         if (gps) {
           const gcjCoords = transformWGS84ToGCJ02(gps.longitude, gps.latitude)
@@ -801,8 +797,8 @@ const overlayTrackTrajectory = async (trackName: string, taskPointName?: string)
             anchor: 'center',
             content: `
               <div class="robot-map-taskpoint" title="${p.name}">
+                <div class="taskpoint-dot">${index + 1}</div>
                 <div class="taskpoint-label">${p.name}</div>
-                <div class="taskpoint-dot"></div>
               </div>
             `
           })
@@ -1972,20 +1968,25 @@ const updateRobotMapMarker = (shouldCenter = false) => {
     return
   }
   const pos = [gps.longitude, gps.latitude]
-  const heading = gps.heading || 0
+  const angle = Number.isFinite(robotStore.mapHeadingAngle) ? robotStore.mapHeadingAngle : 0
   const labelText = props.robotType === 'four_wheel' ? '无人车' : '机器狗'
 
   const markerContent = `
-    <div class="robot-location-indicator" style="display:flex;justify-content:center;align-items:center;position:relative;width:44px;height:44px;">
-      <img class="robot-nav-arrow" src="${droneArrowIcon}" style="transform: rotate(${heading}deg);width:32px;height:32px;" alt="robot" />
-      <span style="position:absolute;bottom:-14px;white-space:nowrap;font-size:12px;font-weight:bold;color:#00a0e9;text-shadow:0 0 3px #fff,0 0 3px #fff;">${labelText}</span>
+    <div class="robot-location-indicator" style="display:flex;justify-content:center;align-items:center;position:relative;width:40px;height:40px;">
+      <svg width="40" height="40" viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg" style="transform: rotate(${angle}deg); transform-origin: center; display: block; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.25));">
+        <path d="M20 5L14 14H26Z" fill="#00a0e9"/>
+        <circle cx="20" cy="20" r="9.5" fill="#ffffff"/>
+        <circle cx="20" cy="20" r="7.5" fill="#00a0e9"/>
+      </svg>
+      <span style="position:absolute;top:38px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:13px;font-weight:bold;color:#00a0e9;text-shadow:0 0 3px #fff,0 0 3px #fff;">${labelText}</span>
     </div>
   `
 
   if (!robotMapMarker) {
     robotMapMarker = new amapApiRef.Marker({
       position: pos,
-      offset: new amapApiRef.Pixel(-22, -22),
+      anchor: 'center',
+      offset: new amapApiRef.Pixel(0, 0),
       content: markerContent,
       zIndex: 130,
     })

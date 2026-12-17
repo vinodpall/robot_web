@@ -1142,6 +1142,9 @@ export const navigationApi = {
   softwareStop: (robotId: string, data: { control: number }) => {
     return apiClient.post(`/speed/${robotId}/software_stop`, data)
   },
+  chassisControl: (robotId: string, data: { v: number; w: number }) => {
+    return apiClient.post(`/navigation/${robotId}/chassis_control`, data)
+  },
   startMultiTaskGroup: (robotId: string, data: {
     multitask_name: string;
     multitask_id: string;
@@ -1899,5 +1902,76 @@ export const operationLogApi = {
         created_at: string
       }>
     }>('/operation_logs', params)
+  }
+}
+
+export type VoiceMediaState = 'connecting' | 'ready' | 'reconnecting'
+export type VoiceSessionState = 'connecting' | 'active' | 'reconnecting'
+
+export interface VoiceStatusResponse {
+  enabled: boolean
+  device_online: boolean
+  audio_ready: boolean
+  state: string
+  can_talk: boolean
+  reason: string | null
+  session_id: string | null
+}
+
+export interface VoiceTicketResponse {
+  session_id: string
+  room: string
+  participant: string
+  peer_identity: string
+  server_url: string
+  token: string
+  state: VoiceSessionState
+  heartbeat_seconds: number
+  connect_timeout_seconds: number
+}
+
+export interface VoiceHeartbeatResponse {
+  state: VoiceSessionState
+  device_state: string
+  lease_seconds: number
+  reason: string | null
+}
+
+export const voiceApi = {
+  getStatus: (robotId: string) => {
+    return apiClient.get<VoiceStatusResponse>(`/robots/${encodeURIComponent(robotId)}/voice/status`)
+  },
+  startSession: (robotId: string, data: { client_id: string; request_id: string }) => {
+    return apiClient.post<VoiceTicketResponse>(`/robots/${encodeURIComponent(robotId)}/voice/sessions`, data)
+  },
+  heartbeat: (
+    robotId: string,
+    sessionId: string,
+    data: { client_id: string; media_state: VoiceMediaState; muted?: boolean }
+  ) => {
+    return apiClient.post<VoiceHeartbeatResponse>(
+      `/robots/${encodeURIComponent(robotId)}/voice/sessions/${encodeURIComponent(sessionId)}/heartbeat`,
+      data
+    )
+  },
+  refreshToken: (robotId: string, sessionId: string, data: { client_id: string }) => {
+    return apiClient.post<VoiceTicketResponse>(
+      `/robots/${encodeURIComponent(robotId)}/voice/sessions/${encodeURIComponent(sessionId)}/token`,
+      data
+    )
+  },
+  stopSession: (robotId: string, sessionId: string, clientId?: string, options?: { keepalive?: boolean }) => {
+    const headers: Record<string, string> = {}
+    if (clientId) {
+      headers['X-Voice-Client'] = clientId
+    }
+    return apiClient.delete<void>(
+      `/robots/${encodeURIComponent(robotId)}/voice/sessions/${encodeURIComponent(sessionId)}`,
+      undefined,
+      {
+        headers,
+        keepalive: options?.keepalive
+      }
+    )
   }
 }

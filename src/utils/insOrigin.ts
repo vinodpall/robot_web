@@ -6,7 +6,41 @@ export interface InsOriginCoordinates {
   altitude?: number
 }
 
-const IN_FLIGHT_REQUESTS = new Set<string>()
+const IN_FLIGHT_REQUESTS = new Map<string, Promise<InsOriginCoordinates | null>>()
+
+const normalizeDegree = (val: unknown): number | undefined => {
+  if (val === undefined || val === null || val === '') return undefined
+  let n = Number(val)
+  if (!Number.isFinite(n)) return undefined
+  if (Math.abs(n) > 10000) {
+    n = Math.abs(n) > 10000000 ? n / 10000000.0 : n / 1000000.0
+  }
+  return n
+}
+
+const normalizeInsOriginCoords = (raw: any): InsOriginCoordinates | null => {
+  if (!raw || typeof raw !== 'object') return null
+  let lat = normalizeDegree(raw.latitude ?? raw.lat)
+  let lng = normalizeDegree(raw.longitude ?? raw.lng ?? raw.lon)
+  const alt = raw.altitude !== undefined && raw.altitude !== null && raw.altitude !== '' ? Number(raw.altitude) : undefined
+
+  if (lat === undefined || lng === undefined || lat === 0 || lng === 0) return null
+
+  // 兼容经纬度写反的情况（纬度应在 [-90, 90]，经度应在 [-180, 180]）
+  if (Math.abs(lat) > 90 && Math.abs(lng) <= 90 && Math.abs(lat) <= 180) {
+    const tmp = lat
+    lat = lng
+    lng = tmp
+  }
+
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null
+
+  return {
+    latitude: lat,
+    longitude: lng,
+    altitude: alt !== undefined && Number.isFinite(alt) ? alt : undefined
+  }
+}
 
 export const getInsOriginCacheKey = (robotId: string) => `cached_ins_origin_${robotId}`
 
@@ -16,13 +50,7 @@ export const getInsOriginFromCache = (robotId: string): InsOriginCoordinates | n
     const raw = localStorage.getItem(getInsOriginCacheKey(robotId))
     if (!raw) return null
     const parsed = JSON.parse(raw)
-    if (
-      parsed &&
-      typeof parsed === 'object' &&
-      (parsed.latitude !== undefined || parsed.longitude !== undefined || parsed.altitude !== undefined)
-    ) {
-      return parsed as InsOriginCoordinates
-    }
+    return normalizeInsOriginCoords(parsed)
   } catch (err) {
     console.error('[INS Origin] 读取缓存失败:', err)
   }
@@ -82,35 +110,40 @@ export const checkAndFetchInsOrigin = async (
     return cached
   }
 
-  // 2. 防止同一个 robotId 重复并发请求
-  if (IN_FLIGHT_REQUESTS.has(robotId)) {
-    return null
+  // 2. 防止同一个 robotId 重复并发请求：复用在途 Promise，避免并发调用方直接拿到 null
+  const existingPromise = IN_FLIGHT_REQUESTS.get(robotId)
+  if (existingPromise) {
+    return existingPromise
   }
 
-  IN_FLIGHT_REQUESTS.add(robotId)
-  try {
-    const res: any = await navigationApi.getInsOrigin(robotId, { signal })
-    const payload = res?.response || res
-    const msg = payload?.msg || res?.msg
+  const fetchPromise = (async (): Promise<InsOriginCoordinates | null> => {
+    try {
+      const res: any = await navigationApi.getInsOrigin(robotId, { signal })
+      const payload = res?.response || res
+      const msg = payload?.msg || res?.msg || payload?.data || payload
 
-    // 返回数据结构: msg: { latitude, longitude, altitude, result (1成功/0失败), error_code, error_msg }
-    if (msg && typeof msg === 'object' && Number(msg.result) === 1) {
-      const coords: InsOriginCoordinates = {
-        latitude: typeof msg.latitude === 'number' ? msg.latitude : (msg.latitude ? Number(msg.latitude) : undefined),
-        longitude: typeof msg.longitude === 'number' ? msg.longitude : (msg.longitude ? Number(msg.longitude) : undefined),
-        altitude: typeof msg.altitude === 'number' ? msg.altitude : (msg.altitude ? Number(msg.altitude) : undefined)
+      console.log('[INS Origin] 接口原始返回:', msg)
+
+      // 返回数据结构: msg: { latitude, longitude, altitude, result (1成功/0失败), error_code, error_msg }
+      if (msg && typeof msg === 'object' && (msg.result === undefined || Number(msg.result) === 1)) {
+        const coords = normalizeInsOriginCoords(msg)
+        if (coords) {
+          setInsOriginToCache(robotId, coords)
+          return coords
+        }
       }
-      setInsOriginToCache(robotId, coords)
-      return coords
+      return null
+    } catch (err) {
+      // 静默处理，不做弹窗提示
+      console.warn('[INS Origin] 获取INS原点坐标失败(静默):', err)
+      return null
+    } finally {
+      IN_FLIGHT_REQUESTS.delete(robotId)
     }
-    return null
-  } catch (err) {
-    // 静默处理，不做弹窗提示
-    console.warn('[INS Origin] 获取INS原点坐标失败(静默):', err)
-    return null
-  } finally {
-    IN_FLIGHT_REQUESTS.delete(robotId)
-  }
+  })()
+
+  IN_FLIGHT_REQUESTS.set(robotId, fetchPromise)
+  return fetchPromise
 }
 
 /**
@@ -128,9 +161,9 @@ export const resolveEffectiveGnssOrigin = async (
   }
 ): Promise<{ latitude: number; longitude: number } | null> => {
   const isIns = options?.isInsRunning ?? false
-  const isTrack = options?.isTracking ?? false
 
-  if (isIns && isTrack && robotId) {
+  // 只要处于 INS 模式，无论是否已开始循迹，均优先使用 INS 原点
+  if (isIns && robotId) {
     let insOrigin = getInsOriginFromCache(robotId)
     if (!insOrigin) {
       insOrigin = await checkAndFetchInsOrigin(robotId)

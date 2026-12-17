@@ -145,15 +145,25 @@ export const useRobotStore = defineStore('robot', () => {
     isOnline.value = online
   }
 
+  /**
+   * 航向角坐标系互转：
+   * - GPS/RTK heading（地理航向角）：弧度制，正北为 0，顺时针为正
+   * - ROS ENU pose.theta（点云图 / 2D 栅格图）：弧度制，正东(+X)为 0，逆时针为正
+   * 互转关系：enuRad = PI/2 - geoHeadingRad；geoDeg = 90 - enuRad * (180/PI)
+   */
+  const geoHeadingToEnuRad = (geoHeadingRad: number): number => Math.PI / 2 - geoHeadingRad
+  const enuRadToGeoDeg = (enuRad: number): number => 90 - enuRad * (180 / Math.PI)
+
   const setPose = (data: PoseUpdateData) => {
     if (!data) return
-    // 如果 INS 处于启动状态且 gpsMessage 中包含有效的 heading，优先使用 gpsMessage 的 heading
+    // 如果 INS 处于启动状态且 gpsMessage 中包含有效的 heading，将地理航向角转换为 ROS ENU 弧度写入 pose.theta
+    // 保证点云图、2D 栅格图始终使用统一的 ROS ENU 坐标系（东=0，逆时针为正）
     const isIns = cmdStatus.value?.ins === 1
     const gpsHeading = gpsMessage.value?.heading
     if (isIns && gpsHeading !== undefined && gpsHeading !== null && gpsHeading !== '') {
       const h = Number(gpsHeading)
       if (Number.isFinite(h)) {
-        pose.value = { ...data, theta: h }
+        pose.value = { ...data, theta: geoHeadingToEnuRad(h) }
         return
       }
     }
@@ -357,6 +367,14 @@ export const useRobotStore = defineStore('robot', () => {
       : data
     gpsMessage.value = normalized
     lastGpsActiveTime.value = Date.now()
+
+    // INS 模式下同步将最新 GPS 地理航向角转为 ENU 弧度更新到 pose.theta，保证点云图/栅格图实时平滑转向
+    if (cmdStatus.value?.ins === 1 && normalized.heading !== undefined && normalized.heading !== null && normalized.heading !== '') {
+      const h = Number(normalized.heading)
+      if (Number.isFinite(h) && pose.value) {
+        pose.value = { ...pose.value, theta: geoHeadingToEnuRad(h) }
+      }
+    }
   }
 
   const setStopState = (data: StopStateData) => {
@@ -632,27 +650,45 @@ export const useRobotStore = defineStore('robot', () => {
   /** 建图是否运行中（来自 cmd_status.slam） */
   const isSlam = computed(() => cmdStatus.value?.slam === 1)
 
-  /** 当前有效的机器人头部朝向弧度（INS 模式下优先使用 gpsMessage.heading，否则使用 pose.theta） */
+  /** 当前有效的机器人头部朝向弧度（统一为 ROS ENU 坐标系：正东=0，逆时针为正，供点云图/栅格图使用） */
   const effectiveTheta = computed(() => {
     const isIns = cmdStatus.value?.ins === 1
     const gpsHeading = gpsMessage.value?.heading
     if (isIns && gpsHeading !== undefined && gpsHeading !== null && gpsHeading !== '') {
       const h = Number(gpsHeading)
-      if (Number.isFinite(h)) return h
+      if (Number.isFinite(h)) return geoHeadingToEnuRad(h)
     }
     if (pose.value?.theta !== undefined && Number.isFinite(pose.value.theta)) {
       return pose.value.theta
     }
     if (gpsHeading !== undefined && gpsHeading !== null && gpsHeading !== '') {
       const h = Number(gpsHeading)
-      if (Number.isFinite(h)) return h
+      if (Number.isFinite(h)) return geoHeadingToEnuRad(h)
     }
     return 0
   })
 
-  /** 当前机器人头部朝向角度（度数） */
+  /** 当前机器人头部朝向角度（ENU 度数） */
   const headingAngle = computed(() => {
     return effectiveTheta.value * (180 / Math.PI)
+  })
+
+  /** 卫星图 CSS 旋转角度（地理航向角：正北=0°，顺时针为正，兼容 INS 与常规导航模式） */
+  const mapHeadingAngle = computed(() => {
+    const isIns = cmdStatus.value?.ins === 1
+    const gpsHeading = gpsMessage.value?.heading
+    if (isIns && gpsHeading !== undefined && gpsHeading !== null && gpsHeading !== '') {
+      const h = Number(gpsHeading)
+      if (Number.isFinite(h)) return h * (180 / Math.PI)
+    }
+    if (pose.value?.theta !== undefined && Number.isFinite(pose.value.theta)) {
+      return enuRadToGeoDeg(pose.value.theta)
+    }
+    if (gpsHeading !== undefined && gpsHeading !== null && gpsHeading !== '') {
+      const h = Number(gpsHeading)
+      if (Number.isFinite(h)) return h * (180 / Math.PI)
+    }
+    return 0
   })
 
   return {
@@ -759,6 +795,7 @@ export const useRobotStore = defineStore('robot', () => {
     isSlam,
     effectiveTheta,
     headingAngle,
+    mapHeadingAngle,
     realtimeSensorValues,
     realtimeSensorUnits,
     visionRealTimeMap,

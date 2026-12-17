@@ -77,7 +77,8 @@ export function buildWebRtcApiUrl(webrtcUrl: string): string {
   const resolvedUrl = resolveDynamicWebRtcUrl(webrtcUrl)
   const hostPort = resolvedUrl.replace(/^webrtc:\/\//i, '').split('/')[0]
   const [hostname, port] = hostPort.split(':')
-  if (port && port !== '8000' && port !== '18000') {
+  // Nginx / 代理默认转发到 1985，因此 1985 与 8000/18000 一样不拼端口，避免 Nginx 拼出 :1985:1985 报 500
+  if (port && port !== '8000' && port !== '18000' && port !== '1985') {
     return `/rtc-proxy/${hostname}:${port}`
   }
   return `/rtc-proxy/${hostname}`

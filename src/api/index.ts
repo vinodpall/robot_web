@@ -10,7 +10,8 @@ import {
   robotApi,
   navigationApi,
   hmsApi,
-  visionApi
+  visionApi,
+  voiceApi
 } from './services'
 
 // 导出所有在用 API 服务
@@ -26,5 +27,6 @@ export {
   robotApi,
   navigationApi,
   hmsApi,
-  visionApi
+  visionApi,
+  voiceApi
 }

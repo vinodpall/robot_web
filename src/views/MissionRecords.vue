@@ -2535,6 +2535,36 @@ const startWebRTCPlayback = async (url: string) => {
   await startWebRTCPlaybackCore(url, videoElement)
 }
 
+const DEFAULT_PRESET_COUNT = 200
+
+const createDefaultPresetList = (): { id: string; name: string }[] => {
+  return Array.from({ length: DEFAULT_PRESET_COUNT }, (_, idx) => {
+    const id = String(idx + 1)
+    return {
+      id,
+      name: `${id}.预置点${id}`
+    }
+  })
+}
+
+const mergePresetListWithApi = (apiList: any[]): { id: string; name: string }[] => {
+  const presetMap = new Map<string, { id: string; name: string }>()
+  createDefaultPresetList().forEach((item) => {
+    presetMap.set(item.id, item)
+  })
+  apiList.forEach((item: any) => {
+    const id = String(item?.id ?? '').trim()
+    if (!id) return
+    const rawName = String(item?.presetName || item?.preset_name || item?.name || '').trim()
+    const displayName = rawName || `预置点${id}`
+    presetMap.set(id, {
+      id,
+      name: `${id}.${displayName}`
+    })
+  })
+  return Array.from(presetMap.values()).sort((a, b) => Number(a.id) - Number(b.id))
+}
+
 const fetchPresetList = async () => {
   const robotId = resolveSelectedRobotId()
   const cameraListStr = localStorage.getItem('camera_list')
@@ -2549,11 +2579,8 @@ const fetchPresetList = async () => {
           try {
             const res = await navigationApi.getPresets(robotId, ptzName)
             if (res && Array.isArray(res.list)) {
-              // 重新组装列表，只保留接口返回的实际预置点
-              presetList.value = res.list.map((item: any) => ({
-                id: String(item.id),
-                name: `${item.id}.${item.presetName || item.preset_name || item.name || `预置点${item.id}`}`
-              })).sort((a, b) => Number(a.id) - Number(b.id))
+              // 基于固定 200 个默认预置点，将接口返回的已设置预置点按 id 匹配覆盖
+              presetList.value = mergePresetListWithApi(res.list)
 
               // 重新根据最新加载的列表绑定当前选中项
               const selectedId = String(presetDialog.value.form.id || '').trim()
@@ -2588,26 +2615,34 @@ const openPresetDialog = async () => {
 
   const currentPreset = String(addTaskDialog.value.form.preset || '').trim()
 
-  // 初始化列表与选中项（优先加载当前已选的预置点，避免列表闪烁）
+  // 初始化固定 200 个默认预置点列表，并同步当前已选预置点
+  const baseList = createDefaultPresetList()
   if (currentPreset) {
     const match = currentPreset.match(/^(\d+)\.(.+)$/)
     if (match) {
-      const [, number, name] = match
-      presetList.value = [{ id: number, name: currentPreset }]
+      const [, number] = match
+      const existing = baseList.find(p => p.id === number)
+      if (existing) {
+        existing.name = currentPreset
+      } else {
+        baseList.push({ id: number, name: currentPreset })
+        baseList.sort((a, b) => Number(a.id) - Number(b.id))
+      }
+      presetList.value = baseList
       presetDialog.value.form.id = number
       presetDialog.value.form.selectedName = currentPreset
       presetDialog.value.form.inputName = currentPreset
     } else {
-      presetList.value = [{ id: '', name: currentPreset }]
+      presetList.value = [{ id: '', name: currentPreset }, ...baseList]
       presetDialog.value.form.id = ''
       presetDialog.value.form.selectedName = currentPreset
       presetDialog.value.form.inputName = currentPreset
     }
   } else {
-    presetList.value = []
-    presetDialog.value.form.id = ''
-    presetDialog.value.form.selectedName = ''
-    presetDialog.value.form.inputName = ''
+    presetList.value = baseList
+    presetDialog.value.form.id = baseList[0].id
+    presetDialog.value.form.selectedName = baseList[0].name
+    presetDialog.value.form.inputName = baseList[0].name
   }
 
   void fetchPresetList()
