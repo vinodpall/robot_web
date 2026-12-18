@@ -20,6 +20,7 @@ fi
 mkdir -p deploy
 
 # 同步部署脚本与配置文件至 deploy 目录
+cp -f deploy_runtime.sh robot-web.nginx.conf deploy/ || exit 1
 [ -f "deploy_offline.sh" ] && cp -f deploy_offline.sh deploy/deploy_offline.sh
 [ -f "deploy.sh" ] && cp -f deploy.sh deploy/deploy.sh
 [ -f "docker-compose.yml" ] && cp -f docker-compose.yml deploy/docker-compose.yml

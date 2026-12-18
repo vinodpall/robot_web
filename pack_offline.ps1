@@ -23,7 +23,7 @@ if (-not (Test-Path "deploy")) {
 }
 
 # 同步部署脚本与配置文件至 deploy 目录，并确保 .sh 脚本为 LF 换行符
-$syncFiles = @("deploy_offline.sh", "deploy.sh", "docker-compose.yml", "Dockerfile", "server.js", "package.json")
+$syncFiles = @("deploy_offline.sh", "deploy.sh", "deploy_runtime.sh", "robot-web.nginx.conf", "docker-compose.yml", "Dockerfile", "server.js", "package.json")
 foreach ($f in $syncFiles) {
     if (Test-Path $f) {
         if ($f.EndsWith(".sh")) {

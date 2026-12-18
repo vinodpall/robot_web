@@ -44,7 +44,8 @@ export function resolveDynamicWebRtcUrl(webrtcUrl: string): string {
 export function rewriteSdpCandidateIp(sdp: string, originalWebrtcUrl?: string): string {
   if (!sdp) return sdp
   const dynamicHost = getDynamicBrowserHost()
-  if (!dynamicHost) return sdp
+  // IP 访问沿用原逻辑。域名访问时保留 SRS 返回的媒体地址。
+  if (!dynamicHost || !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(dynamicHost)) return sdp
 
   // 提取原始 webrtcUrl 中的 host（如果存在）
   let originalHost = ''

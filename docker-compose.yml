@@ -5,13 +5,12 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      args:
-        - BUILD_ENV=${BUILD_ENV:-internet}
     image: robot-web:latest
     container_name: robot-web
     restart: always
     network_mode: "host"
     environment:
+      - DEPLOY_MODE=${DEPLOY_MODE:-standalone}
       - PORT=${HOST_PORT:-5173}
       - BACKEND_URL=${BACKEND_URL:-http://127.0.0.1:8000}
       - SSL_CERT=${SSL_CERT:-/app/certs/cert.pem}

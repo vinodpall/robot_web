@@ -3,6 +3,7 @@ ARG NODE_IMAGE=swr.cn-north-4.myhuaweicloud.com/ddn-k8s/docker.io/library/node:2
 FROM ${NODE_IMAGE}
 
 WORKDIR /app
+LABEL robot-web.domain-mode="1"
 
 # 拷贝运行代理服务器所需的代码与模块配置（package.json 声明了 "type": "module"，兼容 Node 20.16 等版本）
 COPY package.json server.js ./

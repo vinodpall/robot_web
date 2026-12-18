@@ -95,7 +95,7 @@ node server.js 4173
 
 ### 方式一：Docker 在线部署 (推荐)
 
-在部署机执行自带的一键脚本：
+在项目根目录运行 `npm run build`，确保部署机上存在本次构建的 `dist/`，再执行部署脚本。首次配置 HTTPS 可参考 [Nginx 模板](robot-web.nginx.conf)，按实际环境调整监听端口、证书路径和代理地址。
 
 ```bash
 chmod +x deploy.sh
@@ -119,6 +119,8 @@ HOST_PORT=5173 BACKEND_URL=http://127.0.0.1:8000 docker compose up -d --build
 
 #### 1. 在开发机/有网机打包离线镜像
 
+先运行 `npm run build` 生成最新的 `dist/`，然后执行对应平台的打包脚本。
+
 - **Linux / macOS**:
   ```bash
   chmod +x pack_offline.sh
@@ -129,11 +131,11 @@ HOST_PORT=5173 BACKEND_URL=http://127.0.0.1:8000 docker compose up -d --build
   .\pack_offline.ps1
   ```
 
-打包脚本会自动执行编译构建、导出 Docker 镜像（支持 x86_64 或 aarch64）并生成 `deploy.zip` 压缩包。
+打包脚本将镜像和配套文件输出到 `deploy/`。选择与目标机匹配的镜像，连同部署脚本、Compose 和配置模板一起传输。请勿打包已有的 `.env` 或私钥。
 
 #### 2. 在目标机一键导入部署
 
-将 `deploy.zip` 拷贝至目标机解压后运行：
+进入目标机上的部署目录，执行以下命令。需要用域名访问和同源语音对讲时选择模式 2，确保宿主机 Nginx 转发到容器监听的本机端口（默认 5174）。模式 1 保留原有的独立部署方式。
 
 ```bash
 chmod +x deploy_offline.sh
@@ -156,6 +158,6 @@ node server.js 5173
 ## 📡 接口与通信协议参考
 
 - **WebSocket 实时推送规范**：请参考文档 [websockets.md](file:///e:/Project/robot_web/websockets.md)，了解机器人的高频位姿推送、任务状态事件、告警事件等数据格式。
-- **动态机器人转发中间件**：在请求携带 `robot_ip` Query 参数时，前端服务器将请求透明转发至指定机器人：
+- 域名部署通过后端 `/v1/robots/` 接口访问机器人。独立部署的动态转发中间件支持带 `robot_ip` 参数的请求。
   - `/api/dxr_api/*` 或 `/robot81/*` $\rightarrow$ `http://<robot_ip>:81/*`
   - `/download_file`、`/upload_single_file` 等 $\rightarrow$ `http://<robot_ip>:5000/*`
