@@ -20,7 +20,7 @@ fi
 mkdir -p deploy
 
 # 同步部署脚本与配置文件至 deploy 目录
-cp -f deploy_runtime.sh robot-web.nginx.conf deploy/ || exit 1
+cp -f deploy_runtime.sh deploy/ || exit 1
 [ -f "deploy_offline.sh" ] && cp -f deploy_offline.sh deploy/deploy_offline.sh
 [ -f "deploy.sh" ] && cp -f deploy.sh deploy/deploy.sh
 [ -f "docker-compose.yml" ] && cp -f docker-compose.yml deploy/docker-compose.yml
@@ -137,5 +137,5 @@ esac
 echo -e "\n${GREEN}==============================================${NC}"
 echo -e "${GREEN}🎉 离线包构建完成！${NC}"
 echo -e "镜像放置目录: ${YELLOW}deploy/${NC}"
-echo -e "部署提示: 将 deploy/ 目录发送到目标机器，在目标服务器运行 ${YELLOW}./deploy_offline.sh${NC} 即可（脚本将自动识别并提供选择架构）。"
+echo -e "部署提示: 上传 deploy/ 中本次生成的目标架构镜像、deploy_offline.sh、deploy_runtime.sh、docker-compose.yml，在服务器执行 ${YELLOW}bash deploy_offline.sh${NC}。"
 echo -e "=============================================="

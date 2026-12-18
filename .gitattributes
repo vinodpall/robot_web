@@ -7,7 +7,6 @@
 Dockerfile text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
-*.nginx.conf text eol=lf
 .env* text eol=lf
 
 # Explicit binary files

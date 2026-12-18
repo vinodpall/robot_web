@@ -203,30 +203,12 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const localEnv = loadEnvConfig()
 
-  // 合并环境变量，本地配置优先
+  // 命令行指定的环境优先，防止切换分支后沿用 env.local 的公网配置。
   const mergedEnv = { ...env, ...localEnv }
-
-  // 根据环境变量动态配置代理目标
-  const getProxyTarget = () => {
-    const environment = mergedEnv.VITE_APP_ENVIRONMENT || 'intranet'
-    console.log('Vite config - current environment:', environment)
-    if (environment === 'internet') {
-      console.log('Vite config - using internet proxy:', 'http://39.185.83.71:8000')
-      return 'http://39.185.83.71:8000'
-    } else {
-      console.log('Vite config - using intranet proxy:', 'http://172.16.88.152:8000')
-      return 'http://172.16.88.152:8000'
-    }
-  }
-
-  const getDxrApiTarget = () => {
-    const environment = mergedEnv.VITE_APP_ENVIRONMENT || 'intranet'
-    if (environment === 'internet') {
-      return 'http://39.185.83.71:81'
-    } else {
-      return 'http://172.16.88.152:81'
-    }
-  }
+  const environment = process.env.VITE_APP_ENVIRONMENT || mergedEnv.VITE_APP_ENVIRONMENT || 'intranet'
+  const proxyHost = environment === 'internet' ? '39.185.83.71' : '172.16.88.152'
+  const proxyTarget = (port: number) => `http://${proxyHost}:${port}`
+  console.log('Vite config - current environment:', environment)
 
   return {
     base: './',
@@ -254,7 +236,7 @@ export default defineConfig(({ mode }) => {
       host: '127.0.0.1', // 绑定到 127.0.0.1 而不是 localhost
       proxy: {
         '/v1': {
-          target: getProxyTarget(),
+          target: proxyTarget(8000),
           changeOrigin: true,
           secure: false,
           configure: (proxy, options) => {
@@ -272,27 +254,27 @@ export default defineConfig(({ mode }) => {
           }
         },
         '/api/dxr_api': {
-          target: getDxrApiTarget(),
+          target: proxyTarget(81),
           changeOrigin: true,
           secure: false,
         },
         '/navigation_list': {
-          target: 'http://39.185.83.71:5000',
+          target: proxyTarget(5000),
           changeOrigin: true,
           secure: false,
         },
         '/navigation_delete': {
-          target: 'http://39.185.83.71:5000',
+          target: proxyTarget(5000),
           changeOrigin: true,
           secure: false,
         },
         '/download_file': {
-          target: 'http://39.185.83.71:5000',
+          target: proxyTarget(5000),
           changeOrigin: true,
           secure: false,
         },
         '/upload_single_file': {
-          target: 'http://39.185.83.71:5000',
+          target: proxyTarget(5000),
           changeOrigin: true,
           secure: false,
         },
@@ -330,7 +312,7 @@ export default defineConfig(({ mode }) => {
     },
     // 定义环境变量
     define: {
-      __APP_ENVIRONMENT__: JSON.stringify(mergedEnv.VITE_APP_ENVIRONMENT || 'intranet'),
+      __APP_ENVIRONMENT__: JSON.stringify(environment),
       __AMAP_KEY__: JSON.stringify(mergedEnv.VITE_AMAP_KEY || ''),
       __AMAP_SECURITY__: JSON.stringify(mergedEnv.VITE_AMAP_SECURITY || '')
     }

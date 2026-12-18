@@ -1,5 +1,4 @@
 import { ref, computed } from 'vue'
-import { domainMode, voiceServerUrl } from '../config/deployment'
 import {
   Room,
   RoomEvent,
@@ -347,7 +346,7 @@ export function useVoiceIntercom(options: UseVoiceIntercomOptions = {}) {
     })
 
     // 严禁打印 ticket.token
-    await lkRoom.connect(voiceServerUrl(ticket.server_url), ticket.token, {
+    await lkRoom.connect(ticket.server_url, ticket.token, {
       autoSubscribe: false
     })
 
@@ -467,7 +466,7 @@ export function useVoiceIntercom(options: UseVoiceIntercomOptions = {}) {
       try {
         await connectLiveKit(ticket)
       } catch (lkError: any) {
-        const trustUrl = domainMode ? '' : toHttpsTrustUrl(ticket.server_url)
+        const trustUrl = toHttpsTrustUrl(ticket.server_url)
         if (trustUrl && isLikelyTlsOrSignalConnectError(lkError) && options.onCertTrustRequired) {
           await stop({ silent: true })
           options.onCertTrustRequired(trustUrl)

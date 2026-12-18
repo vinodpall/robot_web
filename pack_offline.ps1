@@ -23,7 +23,7 @@ if (-not (Test-Path "deploy")) {
 }
 
 # 同步部署脚本与配置文件至 deploy 目录，并确保 .sh 脚本为 LF 换行符
-$syncFiles = @("deploy_offline.sh", "deploy.sh", "deploy_runtime.sh", "robot-web.nginx.conf", "docker-compose.yml", "Dockerfile", "server.js", "package.json")
+$syncFiles = @("deploy_offline.sh", "deploy.sh", "deploy_runtime.sh", "docker-compose.yml", "Dockerfile", "server.js", "package.json")
 foreach ($f in $syncFiles) {
     if (Test-Path $f) {
         if ($f.EndsWith(".sh")) {
@@ -190,5 +190,5 @@ if (-not $allSucceeded) {
 Write-Host "`n==============================================" -ForegroundColor Green
 Write-Host "🎉 离线包构建完成！" -ForegroundColor Green
 Write-Host "镜像放置目录: deploy/" -ForegroundColor Yellow
-Write-Host "部署提示: 将 deploy/ 目录打包发送到服务器，在目标服务器上直接执行 ./deploy_offline.sh 即可。" -ForegroundColor Green
+Write-Host "部署提示: 上传 deploy/ 中本次生成的目标架构镜像、deploy_offline.sh、deploy_runtime.sh、docker-compose.yml，在服务器执行 bash deploy_offline.sh。" -ForegroundColor Green
 Write-Host "==============================================" -ForegroundColor Green

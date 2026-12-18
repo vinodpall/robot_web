@@ -971,7 +971,7 @@
           <img src="@/assets/source_data/bg_data/card_logo.png" alt="card logo" />
           <span>{{ selectedVehicleType === 'four_wheel' ? '无人车状态' : '机器狗状态' }}</span>
           <button
-            v-if="selectedVehicleType === 'four_wheel'"
+            v-if="showVoiceIntercom && selectedVehicleType === 'four_wheel'"
             type="button"
             class="status-card-mic-btn"
             :class="{
@@ -1195,8 +1195,9 @@
             <img src="@/assets/source_data/bg_data/card_logo.png" alt="card logo" />
             机器人控制
           </div>
-          <img 
-            :src="isMicOn ? mkfOnIcon : mkfOffIcon" 
+          <img
+            v-if="showVoiceIntercom"
+            :src="isMicOn ? mkfOnIcon : mkfOffIcon"
             alt="麦克风" 
             class="mic-icon"
             title="语音对讲开关"
@@ -1924,7 +1925,7 @@
 
     <!-- 自定义成功/错误提示 -->
     <!-- 语音对讲自签名证书信任引导弹窗 -->
-    <div v-if="voiceCertDialog.visible" class="confirm-dialog-mask" @click="closeVoiceCertDialog">
+    <div v-if="showVoiceIntercom && voiceCertDialog.visible" class="confirm-dialog-mask" @click="closeVoiceCertDialog">
       <div class="confirm-dialog" @click.stop>
         <div class="confirm-dialog-header">
           <span>信任语音证书</span>
@@ -2725,6 +2726,9 @@ watch(() => robotStore.isTracking, async (tracking) => {
     }
   }
 })
+
+// 局域网 HTTP 版保留对讲逻辑，隐藏麦克风及证书提示。
+const showVoiceIntercom = false
 
 // 语音对讲证书信任引导弹窗
 const voiceCertDialog = ref({

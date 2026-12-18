@@ -10,15 +10,9 @@ services:
     restart: always
     network_mode: "host"
     environment:
-      - DEPLOY_MODE=${DEPLOY_MODE:-standalone}
       - PORT=${HOST_PORT:-5173}
       - BACKEND_URL=${BACKEND_URL:-http://127.0.0.1:8000}
-      - SSL_CERT=${SSL_CERT:-/app/certs/cert.pem}
-      - SSL_KEY=${SSL_KEY:-/app/certs/key.pem}
-      - LIVEKIT_URL=${LIVEKIT_URL:-}
       - NODE_ENV=production
-    volumes:
-      - ./certs:/app/certs:ro
     logging:
       driver: "json-file"
       options:

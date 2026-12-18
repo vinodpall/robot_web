@@ -14,16 +14,16 @@
 
 ## ⚙️ 环境配置
 
-项目支持快速在**局域网（intranet）**与**公网（internet）**之间切换配置。
+`dev-lizi` 默认用于局域网，直接访问 `http://<服务器IP>:5173`。仅在受信任的内网使用，避免将 HTTP 服务暴露到公网。无人车和机器狗的语音对讲入口均隐藏。
 
 ### 配置文件说明
 
-根目录下包含配置文件 [env.config.js](file:///e:/Project/robot_web/env.config.js)：
+根目录下包含配置文件 [env.config.js](env.config.js)。
 
 ```javascript
 export default {
   // 环境类型: 'intranet' (内网) 或 'internet' (外网)
-  VITE_APP_ENVIRONMENT: 'internet',
+  VITE_APP_ENVIRONMENT: 'intranet',
   
   // 平台标题与版本
   VITE_APP_TITLE: '机器人控制平台',
@@ -31,7 +31,7 @@ export default {
 }
 ```
 
-> **提示**：如果在根目录下创建 `env.local` 文件，其优先级将高于 `env.config.js`。
+> `npm run dev` 和 `npm run build` 默认指定内网环境，优先于本机的 `env.local`。Docker 部署时通过 `BACKEND_URL` 指定实际的 FastAPI 地址。
 
 ---
 
@@ -95,7 +95,7 @@ node server.js 4173
 
 ### 方式一：Docker 在线部署 (推荐)
 
-在项目根目录运行 `npm run build`，确保部署机上存在本次构建的 `dist/`，再执行部署脚本。首次配置 HTTPS 可参考 [Nginx 模板](robot-web.nginx.conf)，按实际环境调整监听端口、证书路径和代理地址。
+在项目根目录运行 `npm run build`，确保部署机上存在本次构建的 `dist/`，再执行部署脚本。容器直接提供 HTTP 服务，无需配置证书。
 
 ```bash
 chmod +x deploy.sh
@@ -131,11 +131,11 @@ HOST_PORT=5173 BACKEND_URL=http://127.0.0.1:8000 docker compose up -d --build
   .\pack_offline.ps1
   ```
 
-打包脚本将镜像和配套文件输出到 `deploy/`。选择与目标机匹配的镜像，连同部署脚本、Compose 和配置模板一起传输。请勿打包已有的 `.env` 或私钥。
+打包脚本将镜像和配套文件输出到 `deploy/`。该目录由本机各分支共用，切换分支后请重新构建并打包。仅传输本次生成的目标架构镜像、`deploy_offline.sh`、`deploy_runtime.sh` 和 `docker-compose.yml`。
 
 #### 2. 在目标机一键导入部署
 
-进入目标机上的部署目录，执行以下命令。需要用域名访问和同源语音对讲时选择模式 2，确保宿主机 Nginx 转发到容器监听的本机端口（默认 5174）。模式 1 保留原有的独立部署方式。
+在目标机的部署目录执行以下命令，依次选择镜像、FastAPI 地址和 Web 端口。同机后端默认为 `http://127.0.0.1:8000`，Web 端口默认为 `5173`。
 
 ```bash
 chmod +x deploy_offline.sh
@@ -158,6 +158,6 @@ node server.js 5173
 ## 📡 接口与通信协议参考
 
 - **WebSocket 实时推送规范**：请参考文档 [websockets.md](file:///e:/Project/robot_web/websockets.md)，了解机器人的高频位姿推送、任务状态事件、告警事件等数据格式。
-- 域名部署通过后端 `/v1/robots/` 接口访问机器人。独立部署的动态转发中间件支持带 `robot_ip` 参数的请求。
+- 动态转发中间件支持带 `robot_ip` 参数的请求。
   - `/api/dxr_api/*` 或 `/robot81/*` $\rightarrow$ `http://<robot_ip>:81/*`
   - `/download_file`、`/upload_single_file` 等 $\rightarrow$ `http://<robot_ip>:5000/*`
