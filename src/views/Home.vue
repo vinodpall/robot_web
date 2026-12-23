@@ -3,94 +3,233 @@
   <div class="home-container" :class="{ 'has-fullscreen-child': isPointCloudFullscreen }">
     <!-- 左侧状态栏 -->
     <div class="left-box">
-      <!-- 可见光视频 -->
-      <div class="left-video-card visible-video-card" @click="closeMenus" style="border-radius: 0; overflow: hidden;">
+      <!-- 地图区域（原中间地图移至左侧卡片） -->
+      <div class="left-video-card left-map-card" @click="closeMenus" style="border-radius: 0; overflow: hidden;">
         <div class="cardTitle">
           <img src="@/assets/source_data/bg_data/card_logo.png" alt="card logo" />
-          {{ getPanelCardTitle('visible', '可见光视频') }}
+          {{ currentViewType === 'pointcloud' ? '点云地图' : currentViewType === 'grid' ? '栅格地图' : '卫星地图' }}
         </div>
         <div class="video-card-body video-only-body" style="border-radius: 0; overflow: hidden;">
-          <div ref="visibleVideoWrapper" class="video-only-wrapper" style="border-radius: 0; overflow: hidden; position: relative;">
-            <video 
-              ref="videoElement"
-              :class="['video-only-element', { 'video-hidden': !hasVisibleVideoFrame }]"
-              :controls="hasVisibleVideoFrame"
-              controlsList="noremoteplayback nodownload"
-              disablePictureInPicture
-              muted
-              autoplay
-              playsinline
-              webkit-playsinline
-              style="width: 100%; height: 100%; border-radius: 0;"
-            >
-              您的浏览器不支持视频播放
-            </video>
-            <!-- 全屏模式左侧无人车遥操作工作台 -->
-            <TeleopConsole
-              v-if="currentFullscreenPanel === 'visible' && selectedVehicleType === 'four_wheel'"
-              :keyboard-enabled="currentFullscreenPanel === 'visible'"
-              @command="handleTeleopCommand"
-            />
-            <!-- 重连 overlay：保留最后一帧，叠加半透明提示 -->
-            <div v-if="webrtcReconnecting" class="video-reconnect-overlay">
-              <div class="video-reconnect-spinner"></div>
-              <span class="video-reconnect-text">信号重连中...</span>
+          <div class="pointcloud-wrapper" :class="{ 'pointcloud-fullscreen': isPointCloudFullscreen }">
+            <div class="pointcloud-view" v-show="currentViewType === 'pointcloud'">
+              <ThreePointCloudPreview
+                ref="threePointCloudRef"
+                :points="pointCloudData"
+                :loading="pointCloudLoading"
+                :loading-text="pointCloudLoadingText"
+                :error="pointCloudError"
+                :auto-fit-on-data-change="false"
+                :normalization-params="pointCloudNormalizationParams"
+                :navigation-origin="pointCloudNavigationOrigin"
+                :robot-pose="robotStore.pose"
+                :robot-mesh="arrowMesh"
+                :robot-type="selectedVehicleType"
+                :feature-areas="featureAreas3D"
+                :show-feature-areas="showFeatureAreas"
+              />
             </div>
-            <div v-else-if="visibleLoading && !hasVisibleVideoFrame" class="video-reconnect-overlay">
-              <div class="video-reconnect-spinner"></div>
-              <span class="video-reconnect-text">视频加载中...</span>
-            </div>
-            <div v-else-if="!hasVisibleVideoFrame" class="video-empty-state">
-              暂无视频流
-            </div>
-            <div class="video-action-group" :class="{ 'menu-open': cameraMenuVisible.visible }">
-              <div v-if="availableCameras.length > 0" class="camera-switch-wrapper" @click.stop>
-                <button
-                  class="video-action-btn icon-only camera-switch-btn"
-                  :disabled="isCameraSwitching.visible || isStreamSwitching.visible"
-                  :title="`切换相机（当前：${getCurrentPanelCameraLabel('visible', '可见光')}）`"
-                  @click.stop="toggleCameraMenu('visible')"
+            <div class="pointcloud-view grid-view" v-show="currentViewType === 'grid'">
+              <div class="grid-map-container" ref="gridMapContainerRef">
+                <canvas 
+                  ref="gridMapCanvasRef" 
+                  class="grid-map-canvas"
+                  @wheel="handleGridMapWheel"
+                  @mousedown="handleGridMapMouseDown"
+                  @mousemove="handleGridMapMouseMove"
+                  @mouseup="handleGridMapMouseUp"
+                  @mouseleave="handleGridMapMouseLeave"
+                  @contextmenu.prevent
+                  style="cursor: grab;"
+                ></canvas>
+                <div v-if="gridMapLoading" class="grid-map-overlay">栅格地图加载中...</div>
+                <div v-else-if="gridMapError" class="grid-map-overlay error">{{ gridMapError }}</div>
+                
+                <!-- 区域图例 Legend Overlay -->
+                <div v-if="showFeatureAreas && featureAreas3D.length > 0" class="home-grid-legend">
+                  <div class="legend-list">
+                    <div v-for="type in featureAreaTypes" :key="type.value" class="legend-item">
+                      <svg class="legend-item-icon" width="20" height="10" viewBox="0 0 20 10">
+                        <defs>
+                          <pattern :id="`home-pattern-legend-${type.value}`" width="5" height="5" patternUnits="userSpaceOnUse">
+                            <path v-if="type.value === 'forbidden'" d="M0,5 L5,0" stroke="#ef4444" stroke-width="1" fill="none" />
+                            <path v-else-if="type.value === 'stairs'" d="M0,2.5 H5" stroke="#f59e0b" stroke-width="1" fill="none" />
+                            <path v-else-if="type.value === 'slope'" d="M2.5,0 V5" stroke="#8b5cf6" stroke-width="1" fill="none" />
+                            <path v-else-if="type.value === 'narrow'" d="M0,2.5 H5 M2.5,0 V5" stroke="#06b6d4" stroke-width="0.9" fill="none" />
+                            <path v-else-if="type.value === 'grass'" d="M0,0 L5,5 M0,5 L5,0" stroke="#22c55e" stroke-width="0.9" fill="none" />
+                          </pattern>
+                        </defs>
+                        <rect width="20" height="10" rx="2" ry="2" :class="[`feature-area-${type.value}`]" fill-opacity="0.15" stroke="none" />
+                        <rect width="20" height="10" rx="2" ry="2" :class="['feature-area-shape', `feature-area-${type.value}`]" :style="{ fill: `url(#home-pattern-legend-${type.value})` }" stroke-width="1.5" />
+                      </svg>
+                      <span class="legend-item-label">{{ type.label }}</span>
+                    </div>
+                  </div>
+                </div>
+                
+                <!-- 实时点云开关按钮 -->
+                <button 
+                  v-if="!gridMapLoading && !gridMapError" 
+                  class="grid-map-realtime-btn"
+                  :class="{ active: showRealtimeScan }"
+                  @click.stop="showRealtimeScan = !showRealtimeScan"
+                  title="实时点云开关"
                 >
-                  <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                    <circle cx="12" cy="13" r="4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3L4 7.5v9L12 21l8-4.5v-9L12 3z" stroke-dasharray="2 2"/>
+                    <path d="M12 3v18" stroke-dasharray="2 2"/>
+                    <path d="M12 12L4 7.5" stroke-dasharray="2 2"/>
+                    <path d="M12 12l8-4.5" stroke-dasharray="2 2"/>
+                    <circle cx="12" cy="3" r="1.5" fill="currentColor" stroke="none"/>
+                    <circle cx="4" cy="7.5" r="1.5" fill="currentColor" stroke="none"/>
+                    <circle cx="20" cy="7.5" r="1.5" fill="currentColor" stroke="none"/>
+                    <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+                    <circle cx="4" cy="16.5" r="1.5" fill="currentColor" stroke="none"/>
+                    <circle cx="20" cy="16.5" r="1.5" fill="currentColor" stroke="none"/>
+                    <circle cx="12" cy="21" r="1.5" fill="currentColor" stroke="none"/>
                   </svg>
                 </button>
-                <div v-if="cameraMenuVisible.visible" class="camera-switch-menu">
-                  <div
-                    v-for="(cam, idx) in availableCameras"
-                    :key="cam.CamKey || idx"
-                    class="camera-switch-item"
-                    :class="{
-                      active: isCameraActiveOnPanel('visible', cam.CamKey),
-                      occupied: isCameraActiveOnPanel('infrared', cam.CamKey),
-                      disabled: isCameraSwitching.visible || isCameraActiveOnPanel('infrared', cam.CamKey)
-                    }"
-                    @click.stop="handleSwitchPanelCamera('visible', cam)"
+                
+                <!-- 任务点悬停提示 -->
+                <div 
+                  v-if="gridMapTooltip.show" 
+                  class="grid-map-tooltip"
+                  :style="{ left: gridMapTooltip.x + 'px', top: gridMapTooltip.y + 'px' }"
+                >
+                  <div 
+                    v-for="(item, idx) in gridMapTooltip.content" 
+                    :key="idx" 
+                    class="grid-map-tooltip-item"
                   >
-                    <span class="camera-switch-item-name" :title="getCameraDisplayName(cam, idx)">{{ getCameraDisplayName(cam, idx) }}</span>
-                    <span v-if="isCameraActiveOnPanel('visible', cam.CamKey)" class="camera-switch-item-badge current">当前</span>
-                    <span v-else-if="isCameraActiveOnPanel('infrared', cam.CamKey)" class="camera-switch-item-badge occupied">占用</span>
+                    {{ item.index }}: {{ item.name }}
                   </div>
                 </div>
               </div>
-              <button
-                class="video-action-btn stream-mode-btn"
-                :disabled="isCameraSwitching.visible || isStreamSwitching.visible || !canSwitchVideoStream('visible')"
-                :title="`切换到${getVideoStreamModeLabel('visible') === '主' ? '子码流' : '主码流'}`"
-                @click.stop="handleToggleVideoStream('visible')"
+            </div>
+            <div class="pointcloud-view map-view" v-show="currentViewType === 'map'">
+              <div ref="mapContainer" style="width: 100%; height: 100%;"></div>
+              
+              <!-- 地图图层切换器 -->
+              <div class="map-layer-switcher">
+                <button class="layer-switch-trigger" @click.stop="toggleLayerMenu">
+                  <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M12 2L2 7l10 5 10-5-10-5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path d="M2 17l10 5 10-5M2 12l10 5 10-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                  <span>图层</span>
+                </button>
+                <transition name="layer-menu-fade">
+                  <div v-show="showLayerMenu" class="layer-menu-dropdown">
+                    <div class="layer-option" :class="{ active: currentMapType === 'standard' }" @click.stop="setMapType('standard')">
+                      <span class="option-icon standard-icon"></span>
+                      <span>标准地图</span>
+                    </div>
+                    <div class="layer-option" :class="{ active: currentMapType === 'satellite' }" @click.stop="setMapType('satellite')">
+                      <span class="option-icon satellite-icon"></span>
+                      <span>卫星地图</span>
+                    </div>
+
+                    <div class="layer-divider"></div>
+                    <div class="layer-option" :class="{ active: showTraffic }" @click.stop="toggleTraffic">
+                      <span class="option-checkbox" :class="{ checked: showTraffic }"></span>
+                      <span>实时路况</span>
+                    </div>
+                  </div>
+                </transition>
+              </div>
+            </div>
+            <!-- 视图模式切换组 (靠左侧) -->
+            <div class="map-view-switcher-group">
+              <button 
+                class="view-switch-btn" 
+                :class="{ active: currentViewType === 'pointcloud' }" 
+                @click.stop="setViewType('pointcloud')"
+                title="点云图"
               >
-                {{ getVideoStreamModeLabel('visible') }}
-              </button>
-              <button class="video-action-btn icon-only" :disabled="isCameraSwitching.visible" title="手动重连" @click.stop="handleManualReconnect('visible')">
-                <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M20 12A8 8 0 1 1 17.66 6.34" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-                  <path d="M20 4V9H15" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <!-- 3D点云空间立方体与点阵结合 -->
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 3L4 7.5v9L12 21l8-4.5v-9L12 3z" stroke-dasharray="2 2"/>
+                  <path d="M12 3v18" stroke-dasharray="2 2"/>
+                  <path d="M12 12L4 7.5" stroke-dasharray="2 2"/>
+                  <path d="M12 12l8-4.5" stroke-dasharray="2 2"/>
+                  <circle cx="12" cy="3" r="1.5" fill="currentColor" stroke="none"/>
+                  <circle cx="4" cy="7.5" r="1.5" fill="currentColor" stroke="none"/>
+                  <circle cx="20" cy="7.5" r="1.5" fill="currentColor" stroke="none"/>
+                  <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+                  <circle cx="4" cy="16.5" r="1.5" fill="currentColor" stroke="none"/>
+                  <circle cx="20" cy="16.5" r="1.5" fill="currentColor" stroke="none"/>
+                  <circle cx="12" cy="21" r="1.5" fill="currentColor" stroke="none"/>
                 </svg>
               </button>
-              <button class="video-action-btn icon-only" title="全屏" @click.stop="toggleVideoPanelFullscreen('visible')">
+              <button 
+                class="view-switch-btn" 
+                :class="{ active: currentViewType === 'grid' }" 
+                @click.stop="setViewType('grid')"
+                title="栅格图"
+              >
+                <!-- 2D栅格占用概率图 -->
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="3" width="18" height="18" rx="1.5"/>
+                  <path d="M9 3v18"/>
+                  <path d="M15 3v18"/>
+                  <path d="M3 9h18"/>
+                  <path d="M3 15h18"/>
+                  <rect x="3.5" y="3.5" width="5" height="5" fill="currentColor" stroke="none"/>
+                  <rect x="15.5" y="9.5" width="5" height="5" fill="currentColor" stroke="none"/>
+                  <rect x="9.5" y="15.5" width="5" height="5" fill="currentColor" stroke="none"/>
+                </svg>
+              </button>
+              <button 
+                v-if="hasRobotRtk"
+                class="view-switch-btn" 
+                :class="{ active: currentViewType === 'map' }" 
+                @click.stop="setViewType('map')"
+                title="卫星图"
+              >
+                <!-- 轨道卫星与信号波 -->
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor"/>
+                  <rect x="2" y="10" width="4" height="4" rx="0.5"/>
+                  <rect x="18" y="10" width="4" height="4" rx="0.5"/>
+                  <line x1="6" y1="12" x2="9" y2="12"/>
+                  <line x1="15" y1="12" x2="18" y2="12"/>
+                  <path d="M12 15v3"/>
+                  <path d="M9 18h6"/>
+                </svg>
+              </button>
+            </div>
+
+            <!-- 工具按鈕组 -->
+            <div class="pcd-btn-group">
+              <button 
+                class="pcd-tool-btn" 
+                :class="{ active: showFeatureAreas }" 
+                @click.stop="showFeatureAreas = !showFeatureAreas" 
+                title="功能区开关"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+                  <polyline points="2 17 12 22 22 17"></polyline>
+                  <polyline points="2 12 12 17 22 12"></polyline>
+                </svg>
+              </button>
+              <button class="pcd-tool-btn" @click.stop="centerToRobot" title="定位机器人">
                 <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M8 3H3V8M16 3H21V8M8 21H3V16M16 21H21V16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="2"/>
+                  <path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+              </button>
+              <button class="pcd-tool-btn" @click.stop="togglePointCloudFullscreen" :title="isPointCloudFullscreen ? '退出全屏' : '全屏显示'">
+                <svg v-if="!isPointCloudFullscreen" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M3 8V3H8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M21 8V3H16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M3 16V21H8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M21 16V21H16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <svg v-else viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M8 3V8H3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M16 3V8H21" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M8 21V16H3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M16 21V16H21" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
               </button>
             </div>
@@ -276,230 +415,93 @@
 
     <!-- 中间区域 -->
     <div class="center-column">
-      <!-- 视频播放区域 -->
+      <!-- 视频播放区域（原左侧可见光视频移至中间卡片） -->
       <div class="content-on1" @click="closeMenus">
-        <div class="pointcloud-wrapper" :class="{ 'pointcloud-fullscreen': isPointCloudFullscreen }">
-          <div class="pointcloud-view" v-show="currentViewType === 'pointcloud'">
-            <ThreePointCloudPreview
-              ref="threePointCloudRef"
-              :points="pointCloudData"
-              :loading="pointCloudLoading"
-              :loading-text="pointCloudLoadingText"
-              :error="pointCloudError"
-              :auto-fit-on-data-change="false"
-              :normalization-params="pointCloudNormalizationParams"
-              :navigation-origin="pointCloudNavigationOrigin"
-              :robot-pose="robotStore.pose"
-              :robot-mesh="arrowMesh"
-              :robot-type="selectedVehicleType"
-              :feature-areas="featureAreas3D"
-              :show-feature-areas="showFeatureAreas"
+        <div class="center-video-shell">
+          <div ref="visibleVideoWrapper" class="video-only-wrapper center-video-wrapper">
+            <video 
+              ref="videoElement"
+              :class="['video-only-element', { 'video-hidden': !hasVisibleVideoFrame }]"
+              :controls="hasVisibleVideoFrame"
+              controlsList="noremoteplayback nodownload"
+              disablePictureInPicture
+              muted
+              autoplay
+              playsinline
+              webkit-playsinline
+              style="width: 100%; height: 100%; border-radius: 0;"
+            >
+              您的浏览器不支持视频播放
+            </video>
+            <!-- 全屏模式左侧无人车遥操作工作台 -->
+            <TeleopConsole
+              v-if="currentFullscreenPanel === 'visible' && selectedVehicleType === 'four_wheel'"
+              :keyboard-enabled="currentFullscreenPanel === 'visible'"
+              @command="handleTeleopCommand"
             />
-          </div>
-          <div class="pointcloud-view grid-view" v-show="currentViewType === 'grid'">
-            <div class="grid-map-container" ref="gridMapContainerRef">
-              <canvas 
-                ref="gridMapCanvasRef" 
-                class="grid-map-canvas"
-                @wheel="handleGridMapWheel"
-                @mousedown="handleGridMapMouseDown"
-                @mousemove="handleGridMapMouseMove"
-                @mouseup="handleGridMapMouseUp"
-                @mouseleave="handleGridMapMouseLeave"
-                @contextmenu.prevent
-                style="cursor: grab;"
-              ></canvas>
-              <div v-if="gridMapLoading" class="grid-map-overlay">栅格地图加载中...</div>
-              <div v-else-if="gridMapError" class="grid-map-overlay error">{{ gridMapError }}</div>
-              
-              <!-- 区域图例 Legend Overlay -->
-              <div v-if="showFeatureAreas && featureAreas3D.length > 0" class="home-grid-legend">
-                <div class="legend-list">
-                  <div v-for="type in featureAreaTypes" :key="type.value" class="legend-item">
-                    <svg class="legend-item-icon" width="20" height="10" viewBox="0 0 20 10">
-                      <defs>
-                        <pattern :id="`home-pattern-legend-${type.value}`" width="5" height="5" patternUnits="userSpaceOnUse">
-                          <path v-if="type.value === 'forbidden'" d="M0,5 L5,0" stroke="#ef4444" stroke-width="1" fill="none" />
-                          <path v-else-if="type.value === 'stairs'" d="M0,2.5 H5" stroke="#f59e0b" stroke-width="1" fill="none" />
-                          <path v-else-if="type.value === 'slope'" d="M2.5,0 V5" stroke="#8b5cf6" stroke-width="1" fill="none" />
-                          <path v-else-if="type.value === 'narrow'" d="M0,2.5 H5 M2.5,0 V5" stroke="#06b6d4" stroke-width="0.9" fill="none" />
-                          <path v-else-if="type.value === 'grass'" d="M0,0 L5,5 M0,5 L5,0" stroke="#22c55e" stroke-width="0.9" fill="none" />
-                        </pattern>
-                      </defs>
-                      <rect width="20" height="10" rx="2" ry="2" :class="[`feature-area-${type.value}`]" fill-opacity="0.15" stroke="none" />
-                      <rect width="20" height="10" rx="2" ry="2" :class="['feature-area-shape', `feature-area-${type.value}`]" :style="{ fill: `url(#home-pattern-legend-${type.value})` }" stroke-width="1.5" />
-                    </svg>
-                    <span class="legend-item-label">{{ type.label }}</span>
-                  </div>
-                </div>
-              </div>
-              
-              <!-- 实时点云开关按钮 -->
-              <button 
-                v-if="!gridMapLoading && !gridMapError" 
-                class="grid-map-realtime-btn"
-                :class="{ active: showRealtimeScan }"
-                @click.stop="showRealtimeScan = !showRealtimeScan"
-                title="实时点云开关"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 3L4 7.5v9L12 21l8-4.5v-9L12 3z" stroke-dasharray="2 2"/>
-                  <path d="M12 3v18" stroke-dasharray="2 2"/>
-                  <path d="M12 12L4 7.5" stroke-dasharray="2 2"/>
-                  <path d="M12 12l8-4.5" stroke-dasharray="2 2"/>
-                  <circle cx="12" cy="3" r="1.5" fill="currentColor" stroke="none"/>
-                  <circle cx="4" cy="7.5" r="1.5" fill="currentColor" stroke="none"/>
-                  <circle cx="20" cy="7.5" r="1.5" fill="currentColor" stroke="none"/>
-                  <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
-                  <circle cx="4" cy="16.5" r="1.5" fill="currentColor" stroke="none"/>
-                  <circle cx="20" cy="16.5" r="1.5" fill="currentColor" stroke="none"/>
-                  <circle cx="12" cy="21" r="1.5" fill="currentColor" stroke="none"/>
-                </svg>
-              </button>
-              
-              <!-- 任务点悬停提示 -->
-              <div 
-                v-if="gridMapTooltip.show" 
-                class="grid-map-tooltip"
-                :style="{ left: gridMapTooltip.x + 'px', top: gridMapTooltip.y + 'px' }"
-              >
-                <div 
-                  v-for="(item, idx) in gridMapTooltip.content" 
-                  :key="idx" 
-                  class="grid-map-tooltip-item"
+            <!-- 重连 overlay：保留最后一帧，叠加半透明提示 -->
+            <div v-if="webrtcReconnecting" class="video-reconnect-overlay">
+              <div class="video-reconnect-spinner"></div>
+              <span class="video-reconnect-text">信号重连中...</span>
+            </div>
+            <div v-else-if="visibleLoading && !hasVisibleVideoFrame" class="video-reconnect-overlay">
+              <div class="video-reconnect-spinner"></div>
+              <span class="video-reconnect-text">视频加载中...</span>
+            </div>
+            <div v-else-if="!hasVisibleVideoFrame" class="video-empty-state">
+              暂无视频流
+            </div>
+            <div class="video-action-group" :class="{ 'menu-open': cameraMenuVisible.visible }">
+              <div v-if="availableCameras.length > 0" class="camera-switch-wrapper" @click.stop>
+                <button
+                  class="video-action-btn icon-only camera-switch-btn"
+                  :disabled="isCameraSwitching.visible || isStreamSwitching.visible"
+                  :title="`切换相机（当前：${getCurrentPanelCameraLabel('visible', '可见光')}）`"
+                  @click.stop="toggleCameraMenu('visible')"
                 >
-                  {{ item.index }}: {{ item.name }}
+                  <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <circle cx="12" cy="13" r="4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </button>
+                <div v-if="cameraMenuVisible.visible" class="camera-switch-menu">
+                  <div
+                    v-for="(cam, idx) in availableCameras"
+                    :key="cam.CamKey || idx"
+                    class="camera-switch-item"
+                    :class="{
+                      active: isCameraActiveOnPanel('visible', cam.CamKey),
+                      occupied: isCameraActiveOnPanel('infrared', cam.CamKey),
+                      disabled: isCameraSwitching.visible || isCameraActiveOnPanel('infrared', cam.CamKey)
+                    }"
+                    @click.stop="handleSwitchPanelCamera('visible', cam)"
+                  >
+                    <span class="camera-switch-item-name" :title="getCameraDisplayName(cam, idx)">{{ getCameraDisplayName(cam, idx) }}</span>
+                    <span v-if="isCameraActiveOnPanel('visible', cam.CamKey)" class="camera-switch-item-badge current">当前</span>
+                    <span v-else-if="isCameraActiveOnPanel('infrared', cam.CamKey)" class="camera-switch-item-badge occupied">占用</span>
+                  </div>
                 </div>
               </div>
-            </div>
-          </div>
-          <div class="pointcloud-view map-view" v-show="currentViewType === 'map'">
-            <div ref="mapContainer" style="width: 100%; height: 100%;"></div>
-            
-            <!-- 地图图层切换器 -->
-            <div class="map-layer-switcher">
-              <button class="layer-switch-trigger" @click.stop="toggleLayerMenu">
-                <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M12 2L2 7l10 5 10-5-10-5z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                  <path d="M2 17l10 5 10-5M2 12l10 5 10-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-                <span>图层</span>
+              <button
+                class="video-action-btn stream-mode-btn"
+                :disabled="isCameraSwitching.visible || isStreamSwitching.visible || !canSwitchVideoStream('visible')"
+                :title="`切换到${getVideoStreamModeLabel('visible') === '主' ? '子码流' : '主码流'}`"
+                @click.stop="handleToggleVideoStream('visible')"
+              >
+                {{ getVideoStreamModeLabel('visible') }}
               </button>
-              <transition name="layer-menu-fade">
-                <div v-show="showLayerMenu" class="layer-menu-dropdown">
-                  <div class="layer-option" :class="{ active: currentMapType === 'standard' }" @click.stop="setMapType('standard')">
-                    <span class="option-icon standard-icon"></span>
-                    <span>标准地图</span>
-                  </div>
-                  <div class="layer-option" :class="{ active: currentMapType === 'satellite' }" @click.stop="setMapType('satellite')">
-                    <span class="option-icon satellite-icon"></span>
-                    <span>卫星地图</span>
-                  </div>
-
-                  <div class="layer-divider"></div>
-                  <div class="layer-option" :class="{ active: showTraffic }" @click.stop="toggleTraffic">
-                    <span class="option-checkbox" :class="{ checked: showTraffic }"></span>
-                    <span>实时路况</span>
-                  </div>
-                </div>
-              </transition>
+              <button class="video-action-btn icon-only" :disabled="isCameraSwitching.visible" title="手动重连" @click.stop="handleManualReconnect('visible')">
+                <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M20 12A8 8 0 1 1 17.66 6.34" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                  <path d="M20 4V9H15" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+              <button class="video-action-btn icon-only" title="全屏" @click.stop="toggleVideoPanelFullscreen('visible')">
+                <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M8 3H3V8M16 3H21V8M8 21H3V16M16 21H21V16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
             </div>
-          </div>
-          <!-- 视图模式切换组 (靠左侧) -->
-          <div class="map-view-switcher-group">
-            <button 
-              class="view-switch-btn" 
-              :class="{ active: currentViewType === 'pointcloud' }" 
-              @click.stop="setViewType('pointcloud')"
-              title="点云图"
-            >
-              <!-- 3D点云空间立方体与点阵结合 -->
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 3L4 7.5v9L12 21l8-4.5v-9L12 3z" stroke-dasharray="2 2"/>
-                <path d="M12 3v18" stroke-dasharray="2 2"/>
-                <path d="M12 12L4 7.5" stroke-dasharray="2 2"/>
-                <path d="M12 12l8-4.5" stroke-dasharray="2 2"/>
-                <circle cx="12" cy="3" r="1.5" fill="currentColor" stroke="none"/>
-                <circle cx="4" cy="7.5" r="1.5" fill="currentColor" stroke="none"/>
-                <circle cx="20" cy="7.5" r="1.5" fill="currentColor" stroke="none"/>
-                <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
-                <circle cx="4" cy="16.5" r="1.5" fill="currentColor" stroke="none"/>
-                <circle cx="20" cy="16.5" r="1.5" fill="currentColor" stroke="none"/>
-                <circle cx="12" cy="21" r="1.5" fill="currentColor" stroke="none"/>
-              </svg>
-            </button>
-            <button 
-              class="view-switch-btn" 
-              :class="{ active: currentViewType === 'grid' }" 
-              @click.stop="setViewType('grid')"
-              title="栅格图"
-            >
-              <!-- 2D栅格占用概率图 -->
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="3" width="18" height="18" rx="1.5"/>
-                <path d="M9 3v18"/>
-                <path d="M15 3v18"/>
-                <path d="M3 9h18"/>
-                <path d="M3 15h18"/>
-                <rect x="3.5" y="3.5" width="5" height="5" fill="currentColor" stroke="none"/>
-                <rect x="15.5" y="9.5" width="5" height="5" fill="currentColor" stroke="none"/>
-                <rect x="9.5" y="15.5" width="5" height="5" fill="currentColor" stroke="none"/>
-              </svg>
-            </button>
-            <button 
-              v-if="hasRobotRtk"
-              class="view-switch-btn" 
-              :class="{ active: currentViewType === 'map' }" 
-              @click.stop="setViewType('map')"
-              title="卫星图"
-            >
-              <!-- 轨道卫星与信号波 -->
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor"/>
-                <rect x="2" y="10" width="4" height="4" rx="0.5"/>
-                <rect x="18" y="10" width="4" height="4" rx="0.5"/>
-                <line x1="6" y1="12" x2="9" y2="12"/>
-                <line x1="15" y1="12" x2="18" y2="12"/>
-                <path d="M12 15v3"/>
-                <path d="M9 18h6"/>
-              </svg>
-            </button>
-          </div>
-
-          <!-- 工具按鈕组 -->
-          <div class="pcd-btn-group">
-            <button 
-              class="pcd-tool-btn" 
-              :class="{ active: showFeatureAreas }" 
-              @click.stop="showFeatureAreas = !showFeatureAreas" 
-              title="功能区开关"
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
-                <polyline points="2 17 12 22 22 17"></polyline>
-                <polyline points="2 12 12 17 22 12"></polyline>
-              </svg>
-            </button>
-            <button class="pcd-tool-btn" @click.stop="centerToRobot" title="定位机器人">
-              <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="2"/>
-                <path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-              </svg>
-            </button>
-            <button class="pcd-tool-btn" @click.stop="togglePointCloudFullscreen" :title="isPointCloudFullscreen ? '退出全屏' : '全屏显示'">
-              <svg v-if="!isPointCloudFullscreen" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M3 8V3H8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                <path d="M21 8V3H16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                <path d="M3 16V21H8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                <path d="M21 16V21H16" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-              <svg v-else viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path d="M8 3V8H3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                <path d="M16 3V8H21" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                <path d="M8 21V16H3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                <path d="M16 21V16H21" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-            </button>
           </div>
         </div>
       </div>
@@ -2257,6 +2259,17 @@ const isPointCloudFullscreen = ref(false)
 const togglePointCloudFullscreen = () => {
   isPointCloudFullscreen.value = !isPointCloudFullscreen.value
 }
+const handlePointCloudEscKey = (event: KeyboardEvent) => {
+  if (event.key === 'Escape' && isPointCloudFullscreen.value) {
+    isPointCloudFullscreen.value = false
+  }
+}
+onMounted(() => {
+  window.addEventListener('keydown', handlePointCloudEscKey)
+})
+onUnmounted(() => {
+  window.removeEventListener('keydown', handlePointCloudEscKey)
+})
 
 const FEATURE_AREA_FILE_NAME = 'task.json'
 const featureAreaTypeCodeMap: Record<string, number> = {
@@ -13618,6 +13631,28 @@ const handlePageShow = () => {
   z-index: 1;
 }
 
+.center-video-shell {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  padding: 4px;
+  background: rgba(0, 12, 23, 0.2);
+  border-radius: 6px;
+  box-sizing: border-box;
+  position: relative;
+  z-index: 2;
+}
+
+.center-video-wrapper {
+  border-radius: 10px;
+  border: 1px solid rgba(89, 192, 252, 0.2);
+}
+
+.center-video-wrapper:fullscreen {
+  border-radius: 0;
+  border: none;
+}
+
 .pointcloud-wrapper {
   width: 100%;
   height: 100%;
@@ -13628,6 +13663,61 @@ const handlePageShow = () => {
   box-sizing: border-box;
   position: relative;
   z-index: 2;
+}
+
+/* 地图移入左侧卡片时的内部适配 */
+.left-map-card .pointcloud-wrapper:not(.pointcloud-fullscreen) {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.left-map-card .pointcloud-wrapper:not(.pointcloud-fullscreen) .pointcloud-view {
+  border-radius: 0;
+  border: none;
+}
+
+.left-map-card .pointcloud-wrapper:not(.pointcloud-fullscreen) .map-view-switcher-group {
+  bottom: 8px;
+  left: 8px;
+  padding: 2px 4px;
+  background: rgba(8, 26, 42, 0.72);
+  border: 1px solid rgba(89, 192, 252, 0.35);
+  border-radius: 4px;
+  backdrop-filter: blur(6px);
+  z-index: 220;
+}
+
+.left-map-card .pointcloud-wrapper:not(.pointcloud-fullscreen) .pcd-btn-group {
+  bottom: 8px;
+  right: 8px;
+  padding: 2px 4px;
+  background: rgba(8, 26, 42, 0.72);
+  border: 1px solid rgba(89, 192, 252, 0.35);
+  border-radius: 4px;
+  backdrop-filter: blur(6px);
+  z-index: 220;
+}
+
+.left-map-card .pointcloud-wrapper:not(.pointcloud-fullscreen) .pcd-tool-btn {
+  width: 20px;
+  height: 20px;
+  padding: 3px;
+}
+
+.left-map-card .pointcloud-wrapper:not(.pointcloud-fullscreen) .grid-map-realtime-btn {
+  top: 8px;
+  left: 8px;
+}
+
+.left-map-card .pointcloud-wrapper:not(.pointcloud-fullscreen) .home-grid-legend {
+  top: 8px;
+  right: 8px;
+}
+
+.left-map-card .pointcloud-wrapper:not(.pointcloud-fullscreen) .map-layer-switcher {
+  top: 8px;
+  right: 8px;
 }
 
 .pointcloud-view {
