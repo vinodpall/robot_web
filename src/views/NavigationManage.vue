@@ -4838,10 +4838,6 @@ const handleCircleMode = () => {
     showErrorMessage('请先启动循迹任务')
     return
   }
-  if (!navigationEnabled.value) {
-    showErrorMessage('请先开启导航')
-    return
-  }
   // 显示循迹避障模式选择对话框
   selectedObsMode.value = resolveCurrentObsMode()
   obsHandleDialogVisible.value = true
