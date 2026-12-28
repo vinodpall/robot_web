@@ -383,8 +383,15 @@ export const useRobotStore = defineStore('robot', () => {
   }
 
   const setCarTemperature = (data: CarTemperatureData) => {
-    if (!data) return
-    carTemperature.value = data
+    if (!Array.isArray(data?.temperature)) return
+    carTemperature.value = {
+      ...data,
+      // 设备温度按 0.1℃ 上报，保留原始无效值供页面显示 "--"。
+      temperature: data.temperature.map(item => ({
+        ...item,
+        value: Number.isFinite(item.value) && item.value > -1000 ? item.value / 10 : item.value,
+      })),
+    }
   }
 
   const setCarMotorInfo = (data: CarMotorInfoData) => {
