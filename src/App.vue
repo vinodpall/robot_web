@@ -6,6 +6,8 @@
     <TaskCompletionDialog />
     <!-- 全局报警通知弹窗 -->
     <AlertNotificationDialog />
+    <!-- 全局系统监控故障警示弹窗（右下角） -->
+    <SystemFaultAlert />
 
     
     <!-- 全局权限拒绝提示 -->
@@ -23,6 +25,7 @@ import { ref, onMounted, onUnmounted, watch } from 'vue'
 import { useTaskProgressStore } from './stores/taskProgress'
 import TaskCompletionDialog from './components/TaskCompletionDialog.vue'
 import AlertNotificationDialog from './components/AlertNotificationDialog.vue'
+import SystemFaultAlert from './components/SystemFaultAlert.vue'
 import PermissionDenied from './components/PermissionDenied.vue'
 import { initUserPermissions, initAllPermissions } from './utils/initPermissions'
 import { usePermissionStore } from './stores/permission'

@@ -28,6 +28,7 @@ import type {
   CarTemperatureData,
   CarMotorInfoData,
   SlamGridMapData,
+  SystemFaultData,
 } from '../composables/useRobotWebSocket'
 import {
   type InsOriginCoordinates,
@@ -117,6 +118,10 @@ export const useRobotStore = defineStore('robot', () => {
   // ===== 停障避障报警（遇到障碍物连续5次） =====
   const globalObstacleAlertActive = ref(false)
   let consecutiveObstacleCount = 0
+
+  // ===== 系统监控故障状态（system_fault） =====
+  const systemFault = ref<SystemFaultData | null>(null)
+  const systemFaultHighRiskHint = ref<string>('')
 
 
   // ===== 实时传感器数据 =====
@@ -431,6 +436,48 @@ export const useRobotStore = defineStore('robot', () => {
     slamPoseData.value = data
   }
 
+  const isSystemFaultActive = (data: SystemFaultData | null): boolean => {
+    if (!data) return false
+    const code = data.error_code
+    const hasErrorCode = code !== 0 && code !== '0' && code !== '' && code !== null && code !== undefined
+    return hasErrorCode || (Array.isArray(data.faults) && data.faults.length > 0)
+  }
+
+  const setSystemFault = (data: SystemFaultData | null) => {
+    systemFault.value = data
+    if (!data) {
+      systemFaultHighRiskHint.value = ''
+      return
+    }
+
+    const active = isSystemFaultActive(data)
+    if (!active && data.wait_resume !== 1) {
+      systemFaultHighRiskHint.value = ''
+      return
+    }
+
+    if (active) {
+      const mode = String(data.mode || '').toLowerCase()
+      const hasImuFault =
+        String(data.error_code) === 'E603' ||
+        data.faults.some(f => f.sensor === 'imu' || f.code === 'E603')
+      const hasGpsFault =
+        String(data.error_code) === 'E604' ||
+        data.faults.some(f => f.sensor === 'gps' || f.code === 'E604')
+
+      if ((mode === 'ins' || mode === 'msf') && hasImuFault) {
+        systemFaultHighRiskHint.value = '当前处于 INS/融合定位模式且曾发生 IMU 断连，定位可能已偏移，建议先关闭导航再重新启动，勿直接恢复。'
+      } else if (mode === 'ins' && hasGpsFault) {
+        systemFaultHighRiskHint.value = '当前处于 INS 模式且曾发生 GPS 串口断连，建议先确认定位准确或重启导航后再继续。'
+      }
+    }
+  }
+
+  const clearSystemFault = () => {
+    systemFault.value = null
+    systemFaultHighRiskHint.value = ''
+  }
+
   const setRealtimeSensorData = (payload: any) => {
     if (!payload || typeof payload !== 'object') return
     Object.keys(payload).forEach(key => {
@@ -482,6 +529,8 @@ export const useRobotStore = defineStore('robot', () => {
     insOriginCoordinates.value = null
     globalObstacleAlertActive.value = false
     consecutiveObstacleCount = 0
+    systemFault.value = null
+    systemFaultHighRiskHint.value = ''
   }
 
   // ===== computed =====
@@ -731,6 +780,8 @@ export const useRobotStore = defineStore('robot', () => {
     taskProgress,
     multitaskStatus,
     globalObstacleAlertActive,
+    systemFault,
+    systemFaultHighRiskHint,
     currentScan,
     slamGridMapData,
     slamPoseData,
@@ -767,6 +818,8 @@ export const useRobotStore = defineStore('robot', () => {
     setSlamGridMap,
     setSlamPoseData,
     clearSlamGridMap,
+    setSystemFault,
+    clearSystemFault,
     resetRuntimeState,
     insOriginCoordinates,
     syncInsOrigin,

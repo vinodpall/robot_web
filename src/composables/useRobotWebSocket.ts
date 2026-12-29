@@ -326,10 +326,127 @@ export interface DogUdpData {
   timestamp: string
 }
 
+/** system_fault 单条故障项 */
+export interface SystemFaultItem {
+  code: string
+  sensor: string
+  name: string
+  stop: number
+  duration: number
+}
+
+/** system_fault 系统监控故障推送 */
+export interface SystemFaultData {
+  timestamp: number
+  error_code: string | number
+  error_msg: string
+  mode: 'map' | 'ins' | 'msf' | string | null
+  stop: number
+  wait_resume: number
+  faults: SystemFaultItem[]
+  robot_id?: string
+}
+
 export interface WsMessage {
   type: string
   robot_id: string
   data: any
+}
+
+const parseSystemFaultPayload = (raw: any, robotId?: string): SystemFaultData | null => {
+  let payload: any = raw
+  let fallbackPlainMessage = ''
+
+  if (typeof payload === 'string') {
+    const trimmed = payload.trim()
+    if (!trimmed) return null
+    try {
+      payload = JSON.parse(trimmed)
+    } catch {
+      return {
+        timestamp: Date.now() / 1000,
+        error_code: 'FAULT',
+        error_msg: trimmed,
+        mode: null,
+        stop: 0,
+        wait_resume: 0,
+        faults: [],
+        robot_id: robotId || '',
+      }
+    }
+  }
+
+  if (!payload || typeof payload !== 'object') return null
+
+  const unwrapKey = (obj: Record<string, any>, key: 'message' | 'msg') => {
+    if (!(key in obj) || obj[key] === undefined || obj[key] === null) return obj
+    const inner = obj[key]
+    if (typeof inner === 'string') {
+      const trimmed = inner.trim()
+      if (!trimmed) return obj
+      try {
+        const parsed = JSON.parse(trimmed)
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return { ...obj, ...parsed }
+        }
+      } catch {
+        if (key === 'message' && !fallbackPlainMessage) {
+          fallbackPlainMessage = trimmed
+        }
+      }
+      return obj
+    }
+    if (typeof inner === 'object' && !Array.isArray(inner)) {
+      return { ...obj, ...inner }
+    }
+    return obj
+  }
+
+  // 兼容 data.message / data.msg / data.message.msg / 平铺 data 等多层嵌套格式
+  payload = unwrapKey(payload, 'message')
+  payload = unwrapKey(payload, 'msg')
+  payload = unwrapKey(payload, 'msg')
+
+  if (!payload || typeof payload !== 'object') return null
+
+  const rawTs = Number(payload.timestamp)
+  const timestamp = Number.isFinite(rawTs) && rawTs > 0 ? rawTs : Date.now() / 1000
+
+  const hasErrorCodeField = payload.error_code !== undefined && payload.error_code !== null
+  const error_code: string | number = hasErrorCodeField
+    ? payload.error_code
+    : (fallbackPlainMessage ? 'FAULT' : 0)
+
+  const error_msg = typeof payload.error_msg === 'string'
+    ? payload.error_msg
+    : fallbackPlainMessage
+
+  const mode = payload.mode !== undefined && payload.mode !== null ? String(payload.mode) : null
+  const stop = Number(payload.stop ?? 0) === 1 ? 1 : 0
+  const wait_resume = Number(payload.wait_resume ?? 0) === 1 ? 1 : 0
+
+  const faults: SystemFaultItem[] = Array.isArray(payload.faults)
+    ? payload.faults
+        .filter((item: any) => item && typeof item === 'object')
+        .map((item: any) => ({
+          code: String(item.code ?? ''),
+          sensor: String(item.sensor ?? ''),
+          name: String(item.name ?? ''),
+          stop: Number(item.stop ?? 0) === 1 ? 1 : 0,
+          duration: Number.isFinite(Number(item.duration)) ? Number(item.duration) : 0,
+        }))
+    : []
+
+  return {
+    timestamp,
+    error_code,
+    error_msg,
+    mode,
+    stop,
+    wait_resume,
+    faults,
+    robot_id: robotId || (payload.robot_id ? String(payload.robot_id) : ''),
+  }
 }
 
 // ===== composable =====
@@ -742,6 +859,15 @@ export function useRobotWebSocket() {
           ;(robotStore as any).currentScan = data
         }
         break
+
+      // ---- 系统监控故障推送 ----
+      case 'system_fault': {
+        const parsedFault = parseSystemFaultPayload(data, robot_id)
+        if (parsedFault) {
+          robotStore.setSystemFault(parsedFault)
+        }
+        break
+      }
 
       default:
         break
